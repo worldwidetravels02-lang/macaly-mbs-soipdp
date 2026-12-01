@@ -143,6 +143,8 @@ function ResidencesPage() {
       if (requestResult.error) throw requestResult.error
       if (walletResult.error) throw walletResult.error
       if (completionDismissalResult.error) throw completionDismissalResult.error
+      if (fortuneResult.error) throw new Error(`Could not load Fortune Box assignments: ${fortuneResult.error.message}`)
+      if (promotionResult.error) throw new Error(`Could not load promotions: ${promotionResult.error.message}`)
       if (!active) return
       setProjects((propertyResult.data ?? []) as Project[])
       setProjectLevelSettings((levelSettingsResult.data ?? []) as { level_name: string; commission_rate: number | string | null }[])
@@ -157,8 +159,8 @@ function ResidencesPage() {
       const welcomeRow = trialBonusResult.error ? null : (trialBonusResult.data ?? []).find((entry) => entry.reference_type === 'welcome_trial_bonus')
       setWelcomeBonus(welcomeRow ? { id: welcomeRow.id, amount: welcomeRow.amount, currency: welcomeRow.currency, popup_seen_at: welcomeRow.popup_seen_at } : null)
       setWalletBalanceOmr(Number(walletResult.data?.balance ?? 0))
-      if (!fortuneResult.error) setFortuneAssignments(fortuneResult.data ?? [])
-      if (!promotionResult.error) setPromotions(promotionResult.data ?? [])
+      setFortuneAssignments(fortuneResult.data ?? [])
+      setPromotions(promotionResult.data ?? [])
       if (!premiumResult.error) setPremiumAssignments(premiumResult.data ?? [])
       if (!fortuneRewardResult.error) setFortuneRewards(fortuneRewardResult.data ?? [])
     })().catch((cause) => {
