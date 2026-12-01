@@ -63,6 +63,7 @@ function ResidencesPage() {
   const [welcomeBonus, setWelcomeBonus] = useState<{ id: string; amount: number | string; currency: string; popup_seen_at: string | null } | null>(null)
   const [walletBalanceOmr, setWalletBalanceOmr] = useState(0)
   const [fortuneAssignments, setFortuneAssignments] = useState<any[]>([])
+  const [promotions, setPromotions] = useState<any[]>([])
   const [premiumAssignments, setPremiumAssignments] = useState<any[]>([])
   const [activePremiumPopup, setActivePremiumPopup] = useState<any | null>(null)
   const [fortuneRewards, setFortuneRewards] = useState<any[]>([])
@@ -125,7 +126,7 @@ function ResidencesPage() {
       if (!userResult.data.user) throw new Error('Please sign in to view the project catalogue.')
       const { error: bonusEnsureError } = await client.rpc('ensure_member_trial_bonus')
       if (bonusEnsureError) console.warn('Welcome Trial Bonus is not available:', bonusEnsureError.message)
-      const [requestResult, walletResult, trialBonusResult, fortuneResult, fortuneRewardResult, premiumResult, completionDismissalResult] = await Promise.all([
+      const [requestResult, walletResult, trialBonusResult, fortuneResult, fortuneRewardResult, premiumResult, completionDismissalResult, promotionResult] = await Promise.all([
         client.from('investment_requests').select('user_id,property_id,status').eq('user_id', userResult.data.user.id).order('created_at', { ascending: false }),
         client.from('wallet_balances').select('balance').eq('user_id', userResult.data.user.id).eq('currency', 'OMR').maybeSingle(),
         // Trial Bonus is optional for catalogue rendering. A missing or unavailable
@@ -135,6 +136,7 @@ function ResidencesPage() {
         client.from('fortune_reward_transactions').select('id,amount,currency,description,created_at').eq('user_id', userResult.data.user.id).order('created_at', { ascending: false }).limit(30),
         client.from('premium_project_assignments').select('id,level_name,badge_number,position,project_name,deposit_amount,commission_percent,status,presented_at').eq('user_id', userResult.data.user.id).in('status', ['active', 'presented']),
         client.from('member_project_completion_dismissals').select('level_name,set_number').eq('user_id', userResult.data.user.id),
+        client.from('promotions').select('id,title,description,image_url,property_slug').eq('active', true).order('created_at', { ascending: false }),
       ])
       if (requestResult.error) throw requestResult.error
       if (walletResult.error) throw walletResult.error
@@ -154,6 +156,7 @@ function ResidencesPage() {
       setWelcomeBonus(welcomeRow ? { id: welcomeRow.id, amount: welcomeRow.amount, currency: welcomeRow.currency, popup_seen_at: welcomeRow.popup_seen_at } : null)
       setWalletBalanceOmr(Number(walletResult.data?.balance ?? 0))
       if (!fortuneResult.error) setFortuneAssignments(fortuneResult.data ?? [])
+      if (!promotionResult.error) setPromotions(promotionResult.data ?? [])
       if (!premiumResult.error) setPremiumAssignments(premiumResult.data ?? [])
       if (!fortuneRewardResult.error) setFortuneRewards(fortuneRewardResult.data ?? [])
     })().catch((cause) => {
@@ -459,6 +462,7 @@ function ResidencesPage() {
                   {loadingProjects ? <p className="mt-8 text-sm text-ink-soft">Loading projects…</p> : (
                     <>
                     <div className="mx-auto mt-6 w-full max-w-xl">
+                      {currentProjectIndex < 20 ? promotions.filter((promotion) => !promotion.property_slug || promotion.property_slug === projectCards[0]?.slug).map((promotion) => <article key={promotion.id} className="mb-4 overflow-hidden rounded-2xl border border-[#d8b66b] bg-white shadow-md">{promotion.image_url ? <img src={promotion.image_url} alt={promotion.title} loading="lazy" className="max-h-48 w-full object-cover" /> : null}<div className="p-4"><p className="eyebrow text-[0.55rem] text-[#9a793b]">SPECIAL PROMOTION</p><h3 className="display mt-1 text-xl text-[#071b38]">{promotion.title}</h3>{promotion.description ? <p className="mt-2 whitespace-pre-wrap text-sm text-[#555]">{promotion.description}</p> : null}</div></article>) : null}
                       {currentProjectIndex >= 20 ? <div className="rounded-2xl border border-[#d8b66b] bg-white px-6 py-10 text-center shadow-lg"><h3 className="display text-2xl text-[#071b38]">20 properties ordered</h3><p className="mt-3 text-sm text-ink-soft">Please contact Customer Support to request the next level or badge unlock.</p></div> : null}
                       {currentProjectIndex < 20 ? projectCards.slice(0, 1).map((project, index) => {
                         const cardIndex = currentProjectIndex + index
