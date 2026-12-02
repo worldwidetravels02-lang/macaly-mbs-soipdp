@@ -160,6 +160,7 @@ function AdminPage() {
   const [paymentDetailsDraft, setPaymentDetailsDraft] = useState({ bank_name: '', account_name: '', account_number: '', iban: '', swift: '', note: '' })
   const [telegramUsername, setTelegramUsername] = useState('')
   const [siteContentDrafts, setSiteContentDrafts] = useState<Record<'about' | 'terms', { title: string; content: string; sections: { header: string; description: string }[] }>>({ about: { title: 'About Msheireb Properties', content: '', sections: [] }, terms: { title: 'Terms & Conditions', content: '', sections: [] } })
+  const [homeContentDraft, setHomeContentDraft] = useState({ title: 'Homepage', eyebrow: 'Muscat · Luxury residential', headline: 'Redefining', highlight: 'urban living.', content: 'Explore a concept presentation of luxury homes in Muscat. Property names, images and specifications are illustrative until verified project information is approved.' })
   const [adminEmail, setAdminEmail] = useState('')
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({})
   const [planDrafts, setPlanDrafts] = useState<Record<string, { name: string; minimum_amount: string; profit_percent: string; commission_percent: string; active: boolean }>>({})
@@ -287,6 +288,17 @@ function AdminPage() {
           aboutSections = Array.isArray(parsed.sections) ? parsed.sections.filter((item: any) => item && typeof item.header === 'string' && typeof item.description === 'string').map((item: any) => ({ header: item.header, description: item.description })) : []
         }
       } catch { /* Existing plain-text About content remains supported. */ }
+      const homeStored = text(siteRows.find((item) => item.slug === 'home')?.content)
+      try {
+        const parsed = JSON.parse(homeStored)
+        if (parsed?.format === 'msheireb-home-v1') setHomeContentDraft({
+          title: text(siteRows.find((item) => item.slug === 'home')?.title) || 'Homepage',
+          eyebrow: text(parsed.eyebrow) || 'Muscat · Luxury residential',
+          headline: text(parsed.headline) || 'Redefining',
+          highlight: text(parsed.highlight) || 'urban living.',
+          content: text(parsed.intro),
+        })
+      } catch { /* Keep homepage defaults when no published homepage content exists. */ }
       setSiteContentDrafts({
         about: { title: text(siteRows.find((item) => item.slug === 'about')?.title) || 'About Msheireb Properties', content: aboutContent, sections: aboutSections },
         terms: { title: text(siteRows.find((item) => item.slug === 'terms')?.title) || 'Terms & Conditions', content: text(siteRows.find((item) => item.slug === 'terms')?.content), sections: [] },
@@ -959,6 +971,7 @@ function AdminPage() {
         user_id: fortuneDraft.user_id, level_name: fortuneDraft.level_name,
         badge_number: badgeNumber, position,
         rewards: amounts.map((amount) => ({ amount, label: `Reward ${amount}` })),
+        status: 'active',
         created_by: user?.id,
       })
       if (insertError) throw insertError
@@ -981,7 +994,7 @@ function AdminPage() {
       const { error: insertError } = await requireSupabase().from('premium_project_assignments').insert({
         user_id: premiumDraft.user_id, level_name: premiumDraft.level_name, badge_number: badgeNumber,
         position, project_name: premiumDraft.project_name.trim(), deposit_amount: depositAmount,
-        commission_percent: commissionPercent, currency: 'OMR', created_by: user?.id,
+        commission_percent: commissionPercent, currency: 'OMR', status: 'active', created_by: user?.id,
       })
       if (insertError) throw insertError
       setPremiumDraft({ user_id: '', level_name: 'Senior', badge_number: '1', position: '1', project_name: '', deposit_amount: '', commission_percent: '' })
@@ -1301,6 +1314,18 @@ function AdminPage() {
       if (saveError) throw saveError
       setNewPlanDraft({ code: '', level: '1', name: '', minimum_amount: '0', profit_percent: '0', commission_percent: '0', active: false })
     }, 'Investment plan created.')
+  }
+
+  const saveHomeContent = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const draft = homeContentDraft
+    void run(async () => {
+      if (!draft.title.trim() || !draft.headline.trim() || !draft.highlight.trim() || !draft.content.trim()) throw new Error('Complete the homepage title, heading and introduction before publishing.')
+      const content = JSON.stringify({ format: 'msheireb-home-v1', eyebrow: draft.eyebrow.trim(), headline: draft.headline.trim(), highlight: draft.highlight.trim(), intro: draft.content.trim() })
+      const { error: saveError } = await requireSupabase().from('site_content').upsert({ slug: 'home', title: draft.title.trim(), content, published: true, updated_by: user?.id, updated_at: new Date().toISOString() }, { onConflict: 'slug' })
+      if (saveError) throw saveError
+      setRows((current) => ({ ...current, siteContent: [ ...(current.siteContent ?? []).filter((item) => item.slug !== 'home'), { slug: 'home', title: draft.title.trim(), content, published: true, updated_at: new Date().toISOString() } ] }))
+    }, 'Homepage content published.')
   }
 
   const saveSiteContent = (slug: 'about' | 'terms') => (event: FormEvent<HTMLFormElement>) => {
@@ -1788,6 +1813,14 @@ function AdminPage() {
 
             
             {section === 'settings' ? <div className="grid gap-6">
+              <form onSubmit={saveHomeContent} className="grid gap-3 border border-brass/40 bg-card p-5">
+                <div><h2 className="display text-xl">Edit Homepage</h2><p className="mt-1 text-xs text-ink-soft">These fields update the public homepage hero after you save and publish.</p></div>
+                <label className="grid gap-2 text-xs text-ink-soft">Page title<input required maxLength={120} className={inputClass} value={homeContentDraft.title} onChange={(event) => setHomeContentDraft((current) => ({ ...current, title: event.target.value }))} /></label>
+                <label className="grid gap-2 text-xs text-ink-soft">Eyebrow<input maxLength={120} className={inputClass} value={homeContentDraft.eyebrow} onChange={(event) => setHomeContentDraft((current) => ({ ...current, eyebrow: event.target.value }))} /></label>
+                <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-2 text-xs text-ink-soft">Main heading<input required maxLength={100} className={inputClass} value={homeContentDraft.headline} onChange={(event) => setHomeContentDraft((current) => ({ ...current, headline: event.target.value }))} /></label><label className="grid gap-2 text-xs text-ink-soft">Highlighted heading<input required maxLength={100} className={inputClass} value={homeContentDraft.highlight} onChange={(event) => setHomeContentDraft((current) => ({ ...current, highlight: event.target.value }))} /></label></div>
+                <label className="grid gap-2 text-xs text-ink-soft">Introduction<textarea required rows={4} maxLength={3000} className={inputClass} value={homeContentDraft.content} onChange={(event) => setHomeContentDraft((current) => ({ ...current, content: event.target.value }))} /></label>
+                <button disabled={busy} className={buttonClass}>Save and publish Homepage <ArrowRight /></button>
+              </form>
               <div className="grid gap-5 lg:grid-cols-2">
                 {(['terms','about'] as const).map((slug) => {
                   const draft = siteContentDrafts[slug]
