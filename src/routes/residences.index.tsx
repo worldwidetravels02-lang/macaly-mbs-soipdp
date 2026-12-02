@@ -144,6 +144,7 @@ function ResidencesPage() {
       if (walletResult.error) throw walletResult.error
       if (completionDismissalResult.error) throw completionDismissalResult.error
       if (fortuneResult.error) throw new Error(`Could not load Fortune Box assignments: ${fortuneResult.error.message}`)
+      if (premiumResult.error) throw new Error(`Could not load Premium Project assignments: ${premiumResult.error.message}`)
       if (promotionResult.error) throw new Error(`Could not load promotions: ${promotionResult.error.message}`)
       if (!active) return
       setProjects((propertyResult.data ?? []) as Project[])
