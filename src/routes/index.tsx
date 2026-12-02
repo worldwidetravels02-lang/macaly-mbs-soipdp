@@ -5,6 +5,7 @@ import { Reveal } from '../components/reveal'
 import { ArrowRight, PageIntro, SiteFooter, SiteHeader } from '../components/site-chrome'
 import { AMENITIES, IMAGES, RESIDENCES, RESIDENCE_PATHS, SITE } from '../data/site'
 import { canonicalUrl } from '../lib/canonical-url'
+import { requireSupabase } from '../lib/supabase-client'
 import siteMetadata from '../metadata.json'
 
 const homepageMeta = siteMetadata['/']
@@ -24,12 +25,43 @@ export const Route = createFileRoute('/')({
   component: HomePage,
 })
 
+type HomeContent = { eyebrow: string; headline: string; highlight: string; intro: string }
+
+const DEFAULT_HOME_CONTENT: HomeContent = {
+  eyebrow: `${SITE.city} · Luxury residential`,
+  headline: 'Redefining',
+  highlight: 'urban living.',
+  intro: `Explore a concept presentation of luxury homes in ${SITE.city}. Property names, images and specifications are illustrative until verified project information is approved.`,
+}
+
 function HomePage() {
+  const [homeContent, setHomeContent] = useState<HomeContent>(DEFAULT_HOME_CONTENT)
+
+  useEffect(() => {
+    let active = true
+    void requireSupabase().from('site_content').select('content').eq('slug', 'home').eq('published', true).maybeSingle()
+      .then(({ data, error }) => {
+        if (!active || error || !data?.content) return
+        try {
+          const parsed = JSON.parse(String(data.content))
+          if (parsed?.format === 'msheireb-home-v1') {
+            setHomeContent({
+              eyebrow: typeof parsed.eyebrow === 'string' ? parsed.eyebrow : DEFAULT_HOME_CONTENT.eyebrow,
+              headline: typeof parsed.headline === 'string' ? parsed.headline : DEFAULT_HOME_CONTENT.headline,
+              highlight: typeof parsed.highlight === 'string' ? parsed.highlight : DEFAULT_HOME_CONTENT.highlight,
+              intro: typeof parsed.intro === 'string' ? parsed.intro : DEFAULT_HOME_CONTENT.intro,
+            })
+          }
+        } catch { /* Keep the default homepage content if the stored format is invalid. */ }
+      })
+    return () => { active = false }
+  }, [])
+
   return (
     <div className="public-home min-h-screen bg-background text-foreground">
       <SiteHeader overlay />
       <main id="main">
-        <Hero />
+        <Hero content={homeContent} />
         <Residential />
         <Collection />
         <Amenities />
@@ -44,7 +76,7 @@ function HomePage() {
   )
 }
 
-function Hero() {
+function Hero({ content }: { content: HomeContent }) {
   return (
     <section className="relative isolate flex min-h-[100svh] flex-col justify-end overflow-hidden bg-deep">
       <img
@@ -57,22 +89,22 @@ function Hero() {
 
       <div className="mx-auto w-full max-w-7xl px-5 pb-14 pt-36 sm:px-8 sm:pb-16 sm:pt-40">
         <p className="eyebrow rise text-brass-soft" style={{ animationDelay: '80ms' }}>
-          {SITE.city} · Luxury residential
+          {content.eyebrow || DEFAULT_HOME_CONTENT.eyebrow}
         </p>
 
         <h1
           className="display rise mt-6 max-w-4xl text-[clamp(2.7rem,7.4vw,5.9rem)] text-on-deep"
           style={{ animationDelay: '180ms' }}
         >
-          Redefining
-          <span className="block italic text-brass-soft">urban living.</span>
+          {content.headline || DEFAULT_HOME_CONTENT.headline}
+          <span className="block italic text-brass-soft">{content.highlight || DEFAULT_HOME_CONTENT.highlight}</span>
         </h1>
 
         <p
           className="rise mt-8 max-w-xl text-[1.02rem] leading-relaxed text-on-deep/80 sm:text-lg"
           style={{ animationDelay: '300ms' }}
         >
-          Explore a concept presentation of luxury homes in {SITE.city}. Property names, images and specifications are illustrative until verified project information is approved.
+          {content.intro || DEFAULT_HOME_CONTENT.intro}
         </p>
 
         <div
