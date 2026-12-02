@@ -207,7 +207,6 @@ function AdminPage() {
         customerLevelAccess: client.from('customer_project_level_access').select('*'),
         customerProjectSetAccess: client.from('customer_project_set_access').select('*'),
         enquiries: client.from('enquiries').select('*,properties(name)').order('created_at', { ascending: false }).limit(100),
-        users: client.from('profiles').select('id,member_code,full_name,mobile,preferred_language,created_at').order('created_at', { ascending: false }).limit(1000),
         accountRequests: client.from('account_requests').select('*').order('created_at', { ascending: false }).limit(500),
         promotions: client.from('promotions').select('*').order('created_at', { ascending: false }),
         topups: client.from('topup_requests').select('*').order('created_at', { ascending: false }).limit(100),
@@ -252,6 +251,23 @@ function AdminPage() {
         }
         next[names[index]] = (result.data ?? []) as Row[]
       })
+      // Load every customer profile in pages; Supabase may cap each response at 1,000 rows.
+      const allProfiles: Row[] = []
+      const profilePageSize = 1000
+      for (let offset = 0; ; offset += profilePageSize) {
+        const { data: profilePage, error: profileError } = await client
+          .from('profiles')
+          .select('id,member_code,full_name,mobile,preferred_language,created_at')
+          .order('created_at', { ascending: false })
+          .range(offset, offset + profilePageSize - 1)
+        if (profileError) {
+          failedLoads.push(`users: ${profileError.message}`)
+          break
+        }
+        allProfiles.push(...((profilePage ?? []) as Row[]))
+        if (!profilePage || profilePage.length < profilePageSize) break
+      }
+      next.users = allProfiles
       setRows(next)
       setLevelCommissionDrafts(Object.fromEntries((next.levelSettings ?? []).filter((item) => ['Senior', 'Master', 'Expert'].includes(text(item.level_name))).map((item) => [text(item.level_name), text(item.commission_rate)])))
       if (failedLoads.length) {
