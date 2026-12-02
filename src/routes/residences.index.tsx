@@ -170,6 +170,33 @@ function ResidencesPage() {
     return () => { active = false }
   }, [signedIn])
 
+  // Keep customer assignments current if an administrator creates them while this page is already open.
+  useEffect(() => {
+    if (!signedIn || !currentUserId) return
+    let active = true
+    const refreshAssignments = async () => {
+      const client = requireSupabase()
+      const [fortuneResult, premiumResult] = await Promise.all([
+        client.from('fortune_box_assignments').select('id,level_name,badge_number,position,rewards,status').eq('user_id', currentUserId).eq('status', 'active'),
+        client.from('premium_project_assignments').select('id,level_name,badge_number,position,project_name,deposit_amount,commission_percent,status,presented_at').eq('user_id', currentUserId).in('status', ['active', 'presented']),
+      ])
+      if (!active) return
+      if (!fortuneResult.error) setFortuneAssignments(fortuneResult.data ?? [])
+      else console.warn('Could not refresh Fortune Box assignments:', fortuneResult.error.message)
+      if (!premiumResult.error) setPremiumAssignments(premiumResult.data ?? [])
+      else console.warn('Could not refresh Premium Project assignments:', premiumResult.error.message)
+    }
+    void refreshAssignments()
+    const interval = window.setInterval(() => { void refreshAssignments() }, 15000)
+    const onFocus = () => { void refreshAssignments() }
+    window.addEventListener('focus', onFocus)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [signedIn, currentUserId])
+
   const dismissWelcomeBonus = async () => {
     try {
       const client = requireSupabase()
