@@ -11,7 +11,7 @@ const menu: {id: Section; label: string; icon: string}[] = [
   {id:'records',label:'Records',icon:'receipt'},{id:'cashin',label:'Cash in',icon:'plus-circle'},
   {id:'cashout',label:'Cash out',icon:'arrow-up-right'},{id:'bank',label:'Bind wallet',icon:'wallet'},
   {id:'password',label:'Change password',icon:'lock'},{id:'withdrawalPassword',label:'Withdrawal password',icon:'shield'},
-  {id:'deposit',label:'About deposit',icon:'info'},{id:'terms',label:'Terms & conditions',icon:'file-text'},
+  {id:'deposit',label:'About Us',icon:'info'},{id:'terms',label:'Terms & conditions',icon:'file-text'},
 ]
 const field = 'w-full rounded-md border border-[#e5e1dc] bg-white px-4 py-3 text-sm text-[#292722] outline-none focus:border-[#b89b59]'
 const button = 'rounded-md bg-[#201d1b] px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50'
