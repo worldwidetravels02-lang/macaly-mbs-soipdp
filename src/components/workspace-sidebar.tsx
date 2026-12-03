@@ -26,6 +26,7 @@ const adminItems = [
   ['promotions','Promotions'],
   ['fortune','Fortune Box'],
   ['finance','Cashout'],
+  ['deductions','Wallet Deduction'],
   ['commissions','Commissions'],
   ['transactions','History'],
   ['settings','Website Content & Settings'],
