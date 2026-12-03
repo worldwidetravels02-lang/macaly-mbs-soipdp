@@ -104,7 +104,8 @@ function AccountPage() {
       setName(profile.data?.full_name || auth.user.user_metadata?.full_name || auth.user.email?.split('@')[0] || 'Member')
       setMobile(profile.data?.mobile || auth.user.user_metadata?.mobile || '')
       setMemberCode(profile.data?.member_code == null ? null : Number(profile.data.member_code))
-      setBalance(Number(wallet.data?.balance ?? 0))      setTermsContent(termsPage.data?.content ? String(termsPage.data.content) : '')
+      setBalance(Number(wallet.data?.balance ?? 0))
+      setTermsContent(termsPage.data?.content ? String(termsPage.data.content) : '')
 
       const activeHolds=(holdRows.data ?? []).filter((r:any)=>r.currency==='OMR')
       setHold(activeHolds.reduce((n:number,r:any)=>n+Math.max(0,Number(r.amount||0)-Number(r.released_amount||0)),0))
