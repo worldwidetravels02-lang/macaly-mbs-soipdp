@@ -38,6 +38,7 @@ function AccountPage() {
   const [trialBonus,setTrialBonus] = useState(0)
   const [todayRevenue,setTodayRevenue] = useState(0)
   const [totalCommission,setTotalCommission] = useState(0)
+  const [termsContent,setTermsContent] = useState('')
   const [filter,setFilter] = useState('All')
   const [loading,setLoading] = useState(true)
   const [busy,setBusy] = useState(false)
@@ -74,7 +75,7 @@ function AccountPage() {
       // Oman is UTC+4. Query the exact local day so the daily total is not limited by the 300-row history page.
       const omanDayStart = new Date(Date.UTC(omanYear, omanMonth - 1, omanDay) - 4 * 60 * 60 * 1000).toISOString()
       const omanNextDayStart = new Date(Date.UTC(omanYear, omanMonth - 1, omanDay + 1) - 4 * 60 * 60 * 1000).toISOString()
-      const [profile, wallet, tx, comm, topups, withdrawals, investments, bankRows, codeResult, holdRows, trialBonusRows, todayCommissionCredits] = await Promise.all([
+      const [profile, wallet, tx, comm, topups, withdrawals, investments, bankRows, codeResult, holdRows, trialBonusRows, todayCommissionCredits, termsPage] = await Promise.all([
         db.from('profiles').select('full_name,mobile,member_code').eq('id',id).maybeSingle(),
         db.from('wallet_balances').select('balance').eq('user_id',id).eq('currency','OMR').maybeSingle(),
         db.from('wallet_transactions').select('id,transaction_type,direction,amount,currency,status,description,created_at').eq('user_id',id).order('created_at',{ascending:false}).limit(300),
@@ -87,6 +88,7 @@ function AccountPage() {
         db.from('wallet_holds').select('amount,released_amount,currency,status').eq('user_id',id).eq('status','active'),
         db.from('trial_bonus_transactions').select('id,direction,amount,currency,description,created_at').eq('user_id',id).order('created_at',{ascending:false}).limit(300),
         db.from('wallet_transactions').select('amount').eq('user_id',id).eq('transaction_type','commission').eq('direction','credit').eq('status','posted').eq('currency','OMR').gte('created_at',omanDayStart).lt('created_at',omanNextDayStart),
+        db.from('site_content').select('title,content').eq('slug','terms').eq('published',true).maybeSingle(),
       ])
       if(profile.error) throw profile.error
       if(wallet.error) throw wallet.error
@@ -102,7 +104,8 @@ function AccountPage() {
       setName(profile.data?.full_name || auth.user.user_metadata?.full_name || auth.user.email?.split('@')[0] || 'Member')
       setMobile(profile.data?.mobile || auth.user.user_metadata?.mobile || '')
       setMemberCode(profile.data?.member_code == null ? null : Number(profile.data.member_code))
-      setBalance(Number(wallet.data?.balance ?? 0))
+      setBalance(Number(wallet.data?.balance ?? 0))      setTermsContent(termsPage.data?.content ? String(termsPage.data.content) : '')
+
       const activeHolds=(holdRows.data ?? []).filter((r:any)=>r.currency==='OMR')
       setHold(activeHolds.reduce((n:number,r:any)=>n+Math.max(0,Number(r.amount||0)-Number(r.released_amount||0)),0))
       setReservedWithdrawals((withdrawals.data ?? []).filter((r:any)=>r.currency==='OMR' && ['pending'].includes(norm(r.status))).reduce((n:number,r:any)=>n+Number(r.amount||0),0))
@@ -221,7 +224,7 @@ function AccountPage() {
             {section==='password'?<><h2 className="display text-3xl">Change password</h2><form onSubmit={e=>void changeLoginPassword(e)} className="mt-5 grid max-w-md gap-4"><label className="grid gap-2 text-xs text-[#777]">Current password<input className={field} type="password" value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)} required autoComplete="current-password"/></label><label className="grid gap-2 text-xs text-[#777]">New password<input className={field} type="password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} required minLength={8} autoComplete="new-password"/></label><label className="grid gap-2 text-xs text-[#777]">Confirm new password<input className={field} type="password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} required minLength={8} autoComplete="new-password"/></label><button className={button} disabled={busy}>Change password</button></form></>:null}
             {section==='withdrawalPassword'?<><h2 className="display text-3xl">{hasWithdrawalCode?'Change withdrawal password':'Set withdrawal password'}</h2><p className="mt-2 text-sm text-[#777]">Use 6–12 digits. This is separate from your account login password.</p><form onSubmit={e=>void saveWithdrawalCode(e)} className="mt-5 grid max-w-md gap-4"><label className="grid gap-2 text-xs text-[#777]">New withdrawal password<input className={field} type="password" inputMode="numeric" maxLength={12} value={newWithdrawalCode} onChange={e=>setNewWithdrawalCode(e.target.value.replace(/\D/g,''))} required/></label><label className="grid gap-2 text-xs text-[#777]">Confirm withdrawal password<input className={field} type="password" inputMode="numeric" maxLength={12} value={confirmWithdrawalCode} onChange={e=>setConfirmWithdrawalCode(e.target.value.replace(/\D/g,''))} required/></label><button className={button} disabled={busy}>Save withdrawal password</button></form></>:null}
             {section==='deposit'?<><h2 className="display text-3xl">About deposit</h2><p className="mt-4 text-sm leading-7 text-[#777]">To add funds, submit a Cash in request and contact Msheireb Properties customer support for the current deposit instructions. Funds are added to your wallet only after an administrator confirms and posts the credit. No card or crypto payment is available.</p><Link to="/support" className="mt-5 inline-flex rounded-md bg-[#211e1c] px-5 py-3 text-sm text-white">Contact support</Link></>:null}
-            {section==='terms'?<><h2 className="display text-3xl">Terms & conditions</h2><div className="mt-4 space-y-3 text-sm leading-7 text-[#777]"><p>Wallet balances and records are internal account records. They do not by themselves confirm an external bank transfer or investment return.</p><p>Cash out requests require a bound bank account, a withdrawal password and a minimum request of OMR 3. Requests are subject to administrator review and available balance checks.</p><p>Keep your account and withdrawal passwords private. Contact support if you notice activity you do not recognise.</p></div></>:null}
+            {section==='terms'?<><h2 className="display text-3xl">Terms & conditions</h2>{termsContent?<div className="mt-4 whitespace-pre-wrap text-sm leading-7 text-[#777]">{termsContent}</div>:<p className="mt-4 text-sm leading-7 text-[#777]">Terms & Conditions have not been published yet.</p>}</>:null}
           </section></div> : null}
         </div>
       </>}
