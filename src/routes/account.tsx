@@ -39,6 +39,7 @@ function AccountPage() {
   const [todayRevenue,setTodayRevenue] = useState(0)
   const [totalCommission,setTotalCommission] = useState(0)
   const [termsContent,setTermsContent] = useState('')
+  const [aboutPage,setAboutPage] = useState<{title:string;intro:string;sections:{header:string;description:string}[]}|null>(null)
   const [filter,setFilter] = useState('All')
   const [loading,setLoading] = useState(true)
   const [busy,setBusy] = useState(false)
@@ -75,7 +76,7 @@ function AccountPage() {
       // Oman is UTC+4. Query the exact local day so the daily total is not limited by the 300-row history page.
       const omanDayStart = new Date(Date.UTC(omanYear, omanMonth - 1, omanDay) - 4 * 60 * 60 * 1000).toISOString()
       const omanNextDayStart = new Date(Date.UTC(omanYear, omanMonth - 1, omanDay + 1) - 4 * 60 * 60 * 1000).toISOString()
-      const [profile, wallet, tx, comm, topups, withdrawals, investments, bankRows, codeResult, holdRows, trialBonusRows, todayCommissionCredits, termsPage] = await Promise.all([
+      const [profile, wallet, tx, comm, topups, withdrawals, investments, bankRows, codeResult, holdRows, trialBonusRows, todayCommissionCredits, termsPage, aboutPageResult] = await Promise.all([
         db.from('profiles').select('full_name,mobile,member_code').eq('id',id).maybeSingle(),
         db.from('wallet_balances').select('balance').eq('user_id',id).eq('currency','OMR').maybeSingle(),
         db.from('wallet_transactions').select('id,transaction_type,direction,amount,currency,status,description,created_at').eq('user_id',id).order('created_at',{ascending:false}).limit(300),
@@ -89,6 +90,7 @@ function AccountPage() {
         db.from('trial_bonus_transactions').select('id,direction,amount,currency,description,created_at').eq('user_id',id).order('created_at',{ascending:false}).limit(300),
         db.from('wallet_transactions').select('amount').eq('user_id',id).eq('transaction_type','commission').eq('direction','credit').eq('status','posted').eq('currency','OMR').gte('created_at',omanDayStart).lt('created_at',omanNextDayStart),
         db.from('site_content').select('title,content').eq('slug','terms').eq('published',true).maybeSingle(),
+        db.from('site_content').select('title,content').eq('slug','about').eq('published',true).maybeSingle(),
       ])
       if(profile.error) throw profile.error
       if(wallet.error) throw wallet.error
@@ -106,6 +108,17 @@ function AccountPage() {
       setMemberCode(profile.data?.member_code == null ? null : Number(profile.data.member_code))
       setBalance(Number(wallet.data?.balance ?? 0))
       setTermsContent(termsPage.data?.content ? String(termsPage.data.content) : '')
+      const aboutRaw = aboutPageResult.data?.content ? String(aboutPageResult.data.content) : ''
+      let aboutIntro = aboutRaw
+      let aboutSections: {header:string;description:string}[] = []
+      try {
+        const parsed = JSON.parse(aboutRaw)
+        if (parsed?.format === 'msheireb-about-sections-v1') {
+          aboutIntro = typeof parsed.intro === 'string' ? parsed.intro : ''
+          aboutSections = Array.isArray(parsed.sections) ? parsed.sections.filter((item:any)=>item && typeof item.header === 'string' && typeof item.description === 'string') : []
+        }
+      } catch { /* Published plain-text About Us content remains supported. */ }
+      setAboutPage(aboutPageResult.data ? {title:String(aboutPageResult.data.title || 'About Us'),intro:aboutIntro,sections:aboutSections} : null)
 
       const activeHolds=(holdRows.data ?? []).filter((r:any)=>r.currency==='OMR')
       setHold(activeHolds.reduce((n:number,r:any)=>n+Math.max(0,Number(r.amount||0)-Number(r.released_amount||0)),0))
@@ -224,7 +237,7 @@ function AccountPage() {
             {section==='bindForm'?<><h2 className="display text-3xl">Bind account</h2><form onSubmit={e=>void saveBank(e)} className="mt-5 grid max-w-xl gap-4"><label className="grid gap-2 text-xs text-[#777]">Account holder<input className={field} value={accountHolder} onChange={e=>setAccountHolder(e.target.value)} required maxLength={120}/></label><label className="grid gap-2 text-xs text-[#777]">Bank name<input className={field} value={bankName} onChange={e=>setBankName(e.target.value)} required maxLength={120}/></label><label className="grid gap-2 text-xs text-[#777]">IBAN<input className={field} value={iban} onChange={e=>setIban(e.target.value.toUpperCase())} placeholder="AE…" maxLength={34}/></label><label className="grid gap-2 text-xs text-[#777]">Account number<input className={field} value={accountNumber} onChange={e=>setAccountNumber(e.target.value)} required maxLength={34}/></label><label className="grid gap-2 text-xs text-[#777]">Mobile number<input className={field} value={bankMobile} onChange={e=>setBankMobile(e.target.value)} required inputMode="tel" maxLength={25} placeholder="Enter Number"/></label><div className="flex gap-3"><button type="button" onClick={()=>setSection('bank')} className="rounded-md border px-5 py-3 text-sm">Cancel</button><button className={button} disabled={busy}>Save account</button></div></form></>:null}
             {section==='password'?<><h2 className="display text-3xl">Change password</h2><form onSubmit={e=>void changeLoginPassword(e)} className="mt-5 grid max-w-md gap-4"><label className="grid gap-2 text-xs text-[#777]">Current password<input className={field} type="password" value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)} required autoComplete="current-password"/></label><label className="grid gap-2 text-xs text-[#777]">New password<input className={field} type="password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} required minLength={8} autoComplete="new-password"/></label><label className="grid gap-2 text-xs text-[#777]">Confirm new password<input className={field} type="password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} required minLength={8} autoComplete="new-password"/></label><button className={button} disabled={busy}>Change password</button></form></>:null}
             {section==='withdrawalPassword'?<><h2 className="display text-3xl">{hasWithdrawalCode?'Change withdrawal password':'Set withdrawal password'}</h2><p className="mt-2 text-sm text-[#777]">Use 6–12 digits. This is separate from your account login password.</p><form onSubmit={e=>void saveWithdrawalCode(e)} className="mt-5 grid max-w-md gap-4"><label className="grid gap-2 text-xs text-[#777]">New withdrawal password<input className={field} type="password" inputMode="numeric" maxLength={12} value={newWithdrawalCode} onChange={e=>setNewWithdrawalCode(e.target.value.replace(/\D/g,''))} required/></label><label className="grid gap-2 text-xs text-[#777]">Confirm withdrawal password<input className={field} type="password" inputMode="numeric" maxLength={12} value={confirmWithdrawalCode} onChange={e=>setConfirmWithdrawalCode(e.target.value.replace(/\D/g,''))} required/></label><button className={button} disabled={busy}>Save withdrawal password</button></form></>:null}
-            {section==='deposit'?<><h2 className="display text-3xl">About deposit</h2><p className="mt-4 text-sm leading-7 text-[#777]">To add funds, submit a Cash in request and contact Msheireb Properties customer support for the current deposit instructions. Funds are added to your wallet only after an administrator confirms and posts the credit. No card or crypto payment is available.</p><Link to="/support" className="mt-5 inline-flex rounded-md bg-[#211e1c] px-5 py-3 text-sm text-white">Contact support</Link></>:null}
+            {section==='deposit'?<><h2 className="display text-3xl">{aboutPage?.title || 'About Us'}</h2>{aboutPage?<div className="mt-4 space-y-5 text-sm leading-7 text-[#777]">{aboutPage.intro?<p className="whitespace-pre-wrap">{aboutPage.intro}</p>:null}{aboutPage.sections.map((item,index)=><section key={index}><h3 className="mb-1 font-semibold text-[#25231f]">{item.header}</h3><p className="whitespace-pre-wrap">{item.description}</p></section>)}</div>:<p className="mt-4 text-sm leading-7 text-[#777]">About Us content has not been published by the administrator yet.</p>}<Link to="/support" className="mt-5 inline-flex rounded-md bg-[#211e1c] px-5 py-3 text-sm text-white">Contact support</Link></>:null}
             {section==='terms'?<><h2 className="display text-3xl">Terms & conditions</h2>{termsContent?<div className="mt-4 whitespace-pre-wrap text-sm leading-7 text-[#777]">{termsContent}</div>:<p className="mt-4 text-sm leading-7 text-[#777]">Terms & Conditions have not been published yet.</p>}</>:null}
           </section></div> : null}
         </div>
