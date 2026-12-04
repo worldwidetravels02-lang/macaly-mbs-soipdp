@@ -97,6 +97,11 @@ function AdminPage() {
   const [historyCustomerProfile, setHistoryCustomerProfile] = useState<Row | null>(null)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState('')
+  const [activityCustomerSearch, setActivityCustomerSearch] = useState('')
+  const [activityCustomer, setActivityCustomer] = useState<Row | null>(null)
+  const [activityData, setActivityData] = useState<Record<string, Row[]>>({})
+  const [activityLoading, setActivityLoading] = useState(false)
+  const [activityError, setActivityError] = useState('')
   const [enquirySearch, setEnquirySearch] = useState('')
   const [enquiryStatus, setEnquiryStatus] = useState('all')
   const [enquiryFromDate, setEnquiryFromDate] = useState('')
@@ -656,6 +661,47 @@ function AdminPage() {
   const selectedHistoryRecords = historyRecords
     .slice()
     .sort((a, b) => new Date(String(b.created_at ?? 0)).getTime() - new Date(String(a.created_at ?? 0)).getTime())
+
+  const searchCustomerActivity = async () => {
+    const memberCode = activityCustomerSearch.replace(/\D/g, '').slice(-4)
+    if (memberCode.length !== 4) return
+    setActivityLoading(true)
+    setActivityError('')
+    setActivityCustomer(null)
+    setActivityData({})
+    try {
+      const client = requireSupabase()
+      const { data: customer, error: customerError } = await client.from('profiles')
+        .select('id,member_code,full_name,mobile,preferred_language,preferred_currency,created_at,updated_at')
+        .eq('member_code', Number(memberCode)).maybeSingle()
+      if (customerError) throw new Error('Customer lookup: ' + customerError.message)
+      if (!customer) throw new Error('No customer found with this ID.')
+      const userId = text(customer.id)
+      const queries = {
+        wallet: client.from('member_wallets').select('*').eq('user_id', userId).maybeSingle(),
+        ledger: client.from('wallet_transactions').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(300),
+        deposits: client.from('topup_requests').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(100),
+        withdrawals: client.from('withdrawal_requests').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(100),
+        orders: client.from('member_project_orders').select('*,properties(name),project_badges(level,badge_number,title)').eq('user_id', userId).order('ordered_at', { ascending: false }).limit(200),
+        levels: client.from('customer_project_level_access').select('*').eq('user_id', userId).order('updated_at', { ascending: false }),
+        bankAccounts: client.from('member_bank_accounts').select('*').eq('user_id', userId).order('updated_at', { ascending: false }),
+        accountState: client.from('account_states').select('*').eq('user_id', userId).maybeSingle(),
+      }
+      const names = Object.keys(queries) as (keyof typeof queries)[]
+      const results = await Promise.all(names.map((name) => queries[name]))
+      const next: Record<string, Row[]> = {}
+      results.forEach((result: any, index) => {
+        if (result.error) throw new Error(names[index] + ': ' + result.error.message)
+        next[names[index]] = Array.isArray(result.data) ? result.data as Row[] : result.data ? [result.data as Row] : []
+      })
+      setActivityCustomer(customer as Row)
+      setActivityData(next)
+    } catch (cause) {
+      setActivityError(errorMessage(cause, 'Could not load this customer activity.'))
+    } finally {
+      setActivityLoading(false)
+    }
+  }
 
   const searchCustomerHistory = async () => {
     const requestedCustomerNumber = historyCustomerSearch.replace(/\\D/g, '').slice(-4)
@@ -1662,6 +1708,35 @@ function AdminPage() {
             {section === 'promotions' ? <section className="grid gap-6 xl:grid-cols-[minmax(18rem,0.8fr)_1.2fr]">
               <form onSubmit={savePromotion} className="h-fit border border-border bg-card p-6"><h2 className="display text-xl">{editingPromotionId ? 'Edit promotion' : 'Create promotion'}</h2><div className="mt-5 grid gap-3"><input required className={inputClass} placeholder="Promotion title" value={promotionDraft.title} onChange={(e) => setPromotionDraft({ ...promotionDraft, title: e.target.value })} /><textarea className={inputClass} rows={4} placeholder="Description" value={promotionDraft.description} onChange={(e) => setPromotionDraft({ ...promotionDraft, description: e.target.value })} /><input className={inputClass} placeholder="Image URL" value={promotionDraft.image_url} onChange={(e) => setPromotionDraft({ ...promotionDraft, image_url: e.target.value })} /><select className={inputClass} value={promotionDraft.property_slug} onChange={(e) => setPromotionDraft({ ...promotionDraft, property_slug: e.target.value })}><option value="">All properties</option>{(rows.properties ?? []).map((property) => <option key={property.id} value={text(property.slug)}>{text(property.name)}</option>)}</select><label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={promotionDraft.active} onChange={(e) => setPromotionDraft({ ...promotionDraft, active: e.target.checked })} /> Active immediately</label><div className="flex flex-wrap gap-2"><button disabled={busy} className={buttonClass}>{editingPromotionId ? 'Save changes' : 'Create promotion'} <ArrowRight /></button>{editingPromotionId ? <button type="button" disabled={busy} className={softButton} onClick={() => { setEditingPromotionId(''); setPromotionDraft({ title: '', description: '', image_url: '', property_slug: '', active: false }) }}>Cancel edit</button> : null}</div></div></form>
               <section className="grid gap-3 border border-border bg-card p-4 sm:grid-cols-[1fr_13rem_auto]"><div><h2 className="display text-xl">Promotions</h2><p className="mt-1 text-xs text-ink-soft">Showing {filteredPromotions.length} of {(rows.promotions ?? []).length} promotions</p></div><input aria-label="Search promotions" className={inputClass} value={promotionSearch} onChange={(event) => setPromotionSearch(event.target.value)} placeholder="Title, description or property" /><div className="flex gap-2"><select aria-label="Filter promotion status" className={inputClass} value={promotionStatusFilter} onChange={(event) => setPromotionStatusFilter(event.target.value)}><option value="all">All promotions</option><option value="active">Active</option><option value="paused">Paused</option></select><button type="button" className={softButton} onClick={() => { setPromotionSearch(""); setPromotionStatusFilter("all") }}>Clear</button></div></section><DataTable profiles={rows.users ?? []} title="Promotion list" rows={filteredPromotions} columns={['title','property_slug','description','active','starts_at','ends_at']} render={(item) => <div className="flex flex-wrap gap-2"><button disabled={busy} className={softButton} onClick={() => { setEditingPromotionId(text(item.id)); setPromotionDraft({ title: text(item.title), description: text(item.description), image_url: text(item.image_url), property_slug: text(item.property_slug), active: Boolean(item.active) }) }}>Edit</button><button disabled={busy} className={softButton} onClick={() => updateStatus('promotions', text(item.id), { active: !item.active, updated_at: new Date().toISOString() }, item.active ? 'Promotion paused.' : 'Promotion activated.')}>{item.active ? 'Pause' : 'Activate'}</button></div>} />
+            </section> : null}
+
+
+            {section === 'activity' ? <section className="grid min-h-[70vh] gap-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div><p className="eyebrow text-brass">Customer overview</p><h2 className="display text-2xl">Customer Activity</h2><p className="mt-1 text-sm text-ink-soft">Search by four-digit customer ID to review property orders, level, wallet, deposits and linked bank account.</p></div>
+                {activityCustomer ? <button type="button" className={softButton} onClick={() => { setActivityCustomer(null); setActivityData({}); setActivityCustomerSearch(''); setActivityError('') }}>Close customer</button> : null}
+              </div>
+              <form className="grid gap-3 border border-border bg-card p-5 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={(event) => { event.preventDefault(); void searchCustomerActivity() }}>
+                <label className="grid gap-2 text-xs text-ink-soft">Customer ID<input inputMode="numeric" maxLength={4} className={inputClass} placeholder="Enter 4-digit customer ID" value={activityCustomerSearch} onChange={(event) => { setActivityCustomerSearch(event.target.value.replace(/\D/g, '').slice(0, 4)); setActivityCustomer(null); setActivityData({}); setActivityError('') }} /></label>
+                <button type="submit" className={buttonClass + ' self-end'} disabled={activityCustomerSearch.length !== 4 || activityLoading}>{activityLoading ? 'Searching…' : 'Search customer'} <ArrowRight /></button>
+              </form>
+              {activityError ? <p role="alert" className="border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{activityError}</p> : null}
+              {activityLoading ? <p className="border border-border bg-card p-8 text-center text-sm text-ink-soft">Loading customer activity…</p> : null}
+              {activityCustomer ? <div className="grid gap-5">
+                <section className="grid gap-3 border border-brass/40 bg-card p-5 sm:grid-cols-2">
+                  <div><h3 className="display text-xl">{text(activityCustomer.full_name) || 'Customer'}</h3><p className="mt-1 text-xs text-ink-soft">ID: {String(activityCustomer.member_code ?? '').padStart(4, '0')} · {text(activityCustomer.mobile) || 'No phone number'}</p><p className="mt-2 text-xs text-ink-soft">Joined: {date(activityCustomer.created_at)} · Account: {text(activityData.accountState?.[0]?.status) || 'Status not recorded'}</p></div>
+                  <div className="sm:text-right"><p className="text-xs text-ink-soft">Last recorded profile update</p><p className="mt-1 text-sm font-semibold">{date(activityCustomer.updated_at)}</p><p className="mt-1 text-[11px] text-ink-soft">Exact last sign-in time is not available in the current activity records.</p></div>
+                </section>
+                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Wallet balance</p><p className="display mt-2 text-xl">{money(activityData.wallet?.[0]?.balance ?? 0, 'OMR')}</p><p className="mt-1 text-[11px] text-ink-soft">Hold: {money(activityData.wallet?.[0]?.hold_balance ?? 0, 'OMR')}</p></div>
+                  <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Wallet credits</p><p className="display mt-2 text-xl">{money((activityData.ledger ?? []).filter((x) => x.direction === 'credit' && x.status === 'posted').reduce((sum, x) => sum + Number(x.amount || 0), 0), 'OMR')}</p></div>
+                  <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Approved deposits</p><p className="display mt-2 text-xl">{money((activityData.deposits ?? []).filter((x) => ['approved','completed','paid'].includes(normalizeAdminStatus(x.status))).reduce((sum, x) => sum + Number(x.amount || 0), 0), 'OMR')}</p></div>
+                  <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Property orders</p><p className="display mt-2 text-xl">{(activityData.orders ?? []).length}</p><p className="mt-1 text-[11px] text-ink-soft">{(activityData.orders ?? []).filter((x) => x.status === 'completed').length} completed</p></div>
+                </section>
+                <section className="grid gap-3 border border-border bg-card p-5"><h3 className="display text-lg">Project level and property orders</h3><div className="flex flex-wrap gap-2">{(activityData.levels ?? []).length ? activityData.levels.map((x) => <span key={text(x.level_name)} className="border border-border px-3 py-2 text-xs">{text(x.level_name)} · {x.is_unlocked ? 'Unlocked' : 'Not unlocked'}</span>) : <p className="text-sm text-ink-soft">No level access records.</p>}</div><div className="max-h-72 overflow-y-auto rounded border border-border">{(activityData.orders ?? []).length ? activityData.orders.map((x) => <div key={text(x.id)} className="grid gap-1 border-b border-border p-3 text-xs last:border-0 sm:grid-cols-[1fr_auto]"><div><strong>{text(x.properties?.name) || 'Property order'}</strong><p className="mt-1 text-ink-soft">{text(x.project_badges?.level)} · Badge {text(x.project_badges?.badge_number)} · {text(x.project_badges?.title)}</p></div><div className="sm:text-right"><p>{text(x.status)}</p><p className="mt-1 text-ink-soft">{date(x.ordered_at)}</p></div></div>) : <p className="p-4 text-sm text-ink-soft">No property orders recorded.</p>}</div></section>
+                <section className="grid gap-3 border border-border bg-card p-5"><h3 className="display text-lg">Linked wallet account</h3>{(activityData.bankAccounts ?? []).length ? activityData.bankAccounts.map((x) => <div key={text(x.id)} className="grid gap-2 border border-border p-4 text-xs sm:grid-cols-2"><p>Bank<br/><strong>{text(x.bank_name)}</strong></p><p>Account holder<br/><strong>{text(x.account_holder)}</strong></p><p>Account number<br/><strong>{text(x.account_number).length > 4 ? '••••' + text(x.account_number).slice(-4) : text(x.account_number)}</strong></p><p>IBAN<br/><strong>{text(x.iban).length > 4 ? '••••' + text(x.iban).slice(-4) : text(x.iban)}</strong></p><p>Mobile<br/><strong>{text(x.mobile_number).length > 4 ? '••••' + text(x.mobile_number).slice(-4) : text(x.mobile_number)}</strong></p><p>Last updated<br/><strong>{date(x.updated_at)}</strong></p></div>) : <p className="text-sm text-ink-soft">No wallet bank account is linked.</p>}</section>
+                <section className="grid gap-3 border border-border bg-card p-5"><h3 className="display text-lg">Wallet, deposit and withdrawal history</h3><div className="max-h-96 overflow-y-auto">{[...(activityData.ledger ?? []).map((x) => ({ ...x, kind: 'Wallet ' + text(x.direction), when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.description || x.transaction_type })), ...(activityData.deposits ?? []).map((x) => ({ ...x, kind: 'Deposit request', when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.payment_reference || x.payment_method })), ...(activityData.withdrawals ?? []).map((x) => ({ ...x, kind: 'Withdrawal request', when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.admin_note || x.status }))].sort((a, b) => Date.parse(String(b.when || 0)) - Date.parse(String(a.when || 0))).map((x, i) => <div key={text(x.id) + i} className="grid gap-1 border-b border-border py-3 text-xs last:border-0 sm:grid-cols-[1fr_auto]"><div><strong>{x.kind}</strong><p className="mt-1 text-ink-soft">{text(x.detail) || '—'} · {text(x.status)}</p></div><div className="sm:text-right"><strong>{x.value}</strong><p className="mt-1 text-ink-soft">{date(x.when)}</p></div></div>)}</div></section>
+              </div> : !activityLoading ? <p className="border border-dashed border-border p-8 text-center text-sm text-ink-soft">Search a customer ID to open their activity profile.</p> : null}
             </section> : null}
 
             {section === 'transactions' ? <section className="grid gap-5">
