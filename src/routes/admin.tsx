@@ -663,7 +663,7 @@ function AdminPage() {
     .sort((a, b) => new Date(String(b.created_at ?? 0)).getTime() - new Date(String(a.created_at ?? 0)).getTime())
 
   const searchCustomerActivity = async () => {
-    const memberCode = activityCustomerSearch.replace(/\D/g, '').slice(-4)
+    const memberCode = activityCustomerSearch.replace(/\\D/g, '').slice(-4)
     if (memberCode.length !== 4) return
     setActivityLoading(true)
     setActivityError('')
@@ -678,9 +678,13 @@ function AdminPage() {
       if (!customer) throw new Error('No customer found with this ID.')
       const userId = text(customer.id)
       const queries = {
-        wallet: client.from('member_wallets').select('*').eq('user_id', userId).maybeSingle(),
+        wallet: client.from('wallet_balances').select('balance').eq('user_id', userId).eq('currency', 'OMR').maybeSingle(),
+        walletDetails: client.from('member_wallets').select('hold_balance').eq('user_id', userId).maybeSingle(),
         ledger: client.from('wallet_transactions').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(300),
+        commissions: client.from('commission_records').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(300),
+        trialBonus: client.from('trial_bonus_transactions').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(300),
         deposits: client.from('topup_requests').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(100),
+        investments: client.from('investment_requests').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(100),
         withdrawals: client.from('withdrawal_requests').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(100),
         orders: client.from('member_project_orders').select('*,properties(name),project_badges(level,badge_number,title)').eq('user_id', userId).order('ordered_at', { ascending: false }).limit(200),
         levels: client.from('customer_project_level_access').select('*').eq('user_id', userId).order('updated_at', { ascending: false }),
@@ -694,6 +698,11 @@ function AdminPage() {
         if (result.error) throw new Error(names[index] + ': ' + result.error.message)
         next[names[index]] = Array.isArray(result.data) ? result.data as Row[] : result.data ? [result.data as Row] : []
       })
+      if (next.wallet[0]) {
+        next.wallet[0] = { ...next.wallet[0], hold_balance: next.walletDetails[0]?.hold_balance ?? 0 }
+      } else {
+        next.wallet = [{ balance: 0, hold_balance: next.walletDetails[0]?.hold_balance ?? 0 }]
+      }
       setActivityCustomer(customer as Row)
       setActivityData(next)
     } catch (cause) {
@@ -1729,13 +1738,16 @@ function AdminPage() {
                 </section>
                 <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Wallet balance</p><p className="display mt-2 text-xl">{money(activityData.wallet?.[0]?.balance ?? 0, 'OMR')}</p><p className="mt-1 text-[11px] text-ink-soft">Hold: {money(activityData.wallet?.[0]?.hold_balance ?? 0, 'OMR')}</p></div>
-                  <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Wallet credits</p><p className="display mt-2 text-xl">{money((activityData.ledger ?? []).filter((x) => x.direction === 'credit' && x.status === 'posted').reduce((sum, x) => sum + Number(x.amount || 0), 0), 'OMR')}</p></div>
+                  <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Wallet credits</p><p className="display mt-2 text-xl">{money((activityData.ledger ?? []).filter((x) => x.direction === 'credit' && x.status === 'posted').reduce((sum, x) => sum + Number(x.amount || 0), 0) + (activityData.trialBonus ?? []).filter((x) => x.direction === 'credit').reduce((sum, x) => sum + Number(x.amount || 0), 0), 'OMR')}</p></div>
                   <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Approved deposits</p><p className="display mt-2 text-xl">{money((activityData.deposits ?? []).filter((x) => ['approved','completed','paid'].includes(normalizeAdminStatus(x.status))).reduce((sum, x) => sum + Number(x.amount || 0), 0), 'OMR')}</p></div>
                   <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Property orders</p><p className="display mt-2 text-xl">{(activityData.orders ?? []).length}</p><p className="mt-1 text-[11px] text-ink-soft">{(activityData.orders ?? []).filter((x) => x.status === 'completed').length} completed</p></div>
                 </section>
                 <section className="grid gap-3 border border-border bg-card p-5"><h3 className="display text-lg">Project level and property orders</h3><div className="flex flex-wrap gap-2">{(activityData.levels ?? []).length ? activityData.levels.map((x) => <span key={text(x.level_name)} className="border border-border px-3 py-2 text-xs">{text(x.level_name)} · {x.is_unlocked ? 'Unlocked' : 'Not unlocked'}</span>) : <p className="text-sm text-ink-soft">No level access records.</p>}</div><div className="max-h-72 overflow-y-auto rounded border border-border">{(activityData.orders ?? []).length ? activityData.orders.map((x) => <div key={text(x.id)} className="grid gap-1 border-b border-border p-3 text-xs last:border-0 sm:grid-cols-[1fr_auto]"><div><strong>{text(x.properties?.name) || 'Property order'}</strong><p className="mt-1 text-ink-soft">{text(x.project_badges?.level)} · Badge {text(x.project_badges?.badge_number)} · {text(x.project_badges?.title)}</p></div><div className="sm:text-right"><p>{text(x.status)}</p><p className="mt-1 text-ink-soft">{date(x.ordered_at)}</p></div></div>) : <p className="p-4 text-sm text-ink-soft">No property orders recorded.</p>}</div></section>
                 <section className="grid gap-3 border border-border bg-card p-5"><h3 className="display text-lg">Linked wallet account</h3>{(activityData.bankAccounts ?? []).length ? activityData.bankAccounts.map((x) => <div key={text(x.id)} className="grid gap-2 border border-border p-4 text-xs sm:grid-cols-2"><p>Bank<br/><strong>{text(x.bank_name)}</strong></p><p>Account holder<br/><strong>{text(x.account_holder)}</strong></p><p>Account number<br/><strong>{text(x.account_number).length > 4 ? '••••' + text(x.account_number).slice(-4) : text(x.account_number)}</strong></p><p>IBAN<br/><strong>{text(x.iban).length > 4 ? '••••' + text(x.iban).slice(-4) : text(x.iban)}</strong></p><p>Mobile<br/><strong>{text(x.mobile_number).length > 4 ? '••••' + text(x.mobile_number).slice(-4) : text(x.mobile_number)}</strong></p><p>Last updated<br/><strong>{date(x.updated_at)}</strong></p></div>) : <p className="text-sm text-ink-soft">No wallet bank account is linked.</p>}</section>
-                <section className="grid gap-3 border border-border bg-card p-5"><h3 className="display text-lg">Wallet, deposit and withdrawal history</h3><div className="max-h-96 overflow-y-auto">{[...(activityData.ledger ?? []).map((x) => ({ ...x, kind: 'Wallet ' + text(x.direction), when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.description || x.transaction_type })), ...(activityData.deposits ?? []).map((x) => ({ ...x, kind: 'Deposit request', when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.payment_reference || x.payment_method })), ...(activityData.withdrawals ?? []).map((x) => ({ ...x, kind: 'Withdrawal request', when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.admin_note || x.status }))].sort((a, b) => Date.parse(String(b.when || 0)) - Date.parse(String(a.when || 0))).map((x, i) => <div key={text(x.id) + i} className="grid gap-1 border-b border-border py-3 text-xs last:border-0 sm:grid-cols-[1fr_auto]"><div><strong>{x.kind}</strong><p className="mt-1 text-ink-soft">{text(x.detail) || '—'} · {text(x.status)}</p></div><div className="sm:text-right"><strong>{x.value}</strong><p className="mt-1 text-ink-soft">{date(x.when)}</p></div></div>)}</div></section>
+                <section className="grid gap-3 border border-border bg-card p-5"><h3 className="display text-lg">Wallet, deposit and withdrawal history</h3><div className="max-h-96 overflow-y-auto">{[...(activityData.ledger ?? []).map((x) => ({ ...x, kind: 'Wallet ' + text(x.direction), when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.description || x.transaction_type })),
+                  ...(activityData.commissions ?? []).map((x) => ({ ...x, kind: 'Commission', when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.description || x.commission_type })),
+                  ...(activityData.trialBonus ?? []).map((x) => ({ ...x, kind: 'Trial bonus ' + text(x.direction), when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.description || x.reference_type })),
+                  ...(activityData.investments ?? []).map((x) => ({ ...x, kind: 'Investment request', when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.property_name || x.plan_code })), ...(activityData.deposits ?? []).map((x) => ({ ...x, kind: 'Deposit request', when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.payment_reference || x.payment_method })), ...(activityData.withdrawals ?? []).map((x) => ({ ...x, kind: 'Withdrawal request', when: x.created_at, value: money(x.amount, text(x.currency) || 'OMR'), detail: x.admin_note || x.status }))].sort((a, b) => Date.parse(String(b.when || 0)) - Date.parse(String(a.when || 0))).map((x, i) => <div key={text(x.id) + i} className="grid gap-1 border-b border-border py-3 text-xs last:border-0 sm:grid-cols-[1fr_auto]"><div><strong>{x.kind}</strong><p className="mt-1 text-ink-soft">{text(x.detail) || '—'} · {text(x.status)}</p></div><div className="sm:text-right"><strong>{x.value}</strong><p className="mt-1 text-ink-soft">{date(x.when)}</p></div></div>)}</div></section>
               </div> : !activityLoading ? <p className="border border-dashed border-border p-8 text-center text-sm text-ink-soft">Search a customer ID to open their activity profile.</p> : null}
             </section> : null}
 
