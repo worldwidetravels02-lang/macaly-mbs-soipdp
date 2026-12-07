@@ -76,6 +76,42 @@ export function WorkspaceSidebar({ mode, active, onSelect, isOwner = false, open
     }
   }, [isAdmin])
 
+  useEffect(() => {
+    if (isAdmin) return
+    const client = requireSupabase()
+    let mounted = true
+    let heartbeatTimer: number | undefined
+    const heartbeat = async (userId: string) => {
+      const { error } = await client.from('member_presence').upsert(
+        { user_id: userId, last_seen_at: new Date().toISOString() },
+        { onConflict: 'user_id' },
+      )
+      if (error && mounted) console.warn('Customer presence update failed:', error.message)
+    }
+    const start = async () => {
+      const { data } = await client.auth.getUser()
+      if (!mounted || !data.user) return
+      await heartbeat(data.user.id)
+      if (mounted) heartbeatTimer = window.setInterval(() => void heartbeat(data.user!.id), 30000)
+    }
+    void start()
+    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        if (heartbeatTimer !== undefined) window.clearInterval(heartbeatTimer)
+        void heartbeat(session.user.id)
+        heartbeatTimer = window.setInterval(() => void heartbeat(session.user!.id), 30000)
+      } else if (heartbeatTimer !== undefined) {
+        window.clearInterval(heartbeatTimer)
+        heartbeatTimer = undefined
+      }
+    })
+    return () => {
+      mounted = false
+      if (heartbeatTimer !== undefined) window.clearInterval(heartbeatTimer)
+      listener.subscription.unsubscribe()
+    }
+  }, [isAdmin])
+
   if (!isAdmin && (!authReady || !authenticated)) return null
 
   const items = isAdmin ? adminItems : memberItems
