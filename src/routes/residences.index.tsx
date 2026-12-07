@@ -176,7 +176,8 @@ function ResidencesPage() {
     if (!signedIn || !currentUserId) return
     let active = true
     const refreshAssignments = async () => {
-      const client = requireSupabase()      const [fortuneResult, premiumResult, walletResult] = await Promise.all([
+      const client = requireSupabase()
+      const [fortuneResult, premiumResult, walletResult] = await Promise.all([
         client.from('fortune_box_assignments').select('id,level_name,badge_number,position,rewards,status').eq('user_id', currentUserId).eq('status', 'active'),
         client.from('premium_project_assignments').select('id,level_name,badge_number,position,project_name,deposit_amount,commission_percent,status,presented_at').eq('user_id', currentUserId).in('status', ['active', 'presented']),
         client.from('wallet_balances').select('balance').eq('user_id', currentUserId).eq('currency', 'OMR').maybeSingle(),
