@@ -95,20 +95,9 @@ export function WorkspaceSidebar({ mode, active, onSelect, isOwner = false, open
       if (mounted) heartbeatTimer = window.setInterval(() => void heartbeat(data.user!.id), 30000)
     }
     void start()
-    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        if (heartbeatTimer !== undefined) window.clearInterval(heartbeatTimer)
-        void heartbeat(session.user.id)
-        heartbeatTimer = window.setInterval(() => void heartbeat(session.user!.id), 30000)
-      } else if (heartbeatTimer !== undefined) {
-        window.clearInterval(heartbeatTimer)
-        heartbeatTimer = undefined
-      }
-    })
     return () => {
       mounted = false
       if (heartbeatTimer !== undefined) window.clearInterval(heartbeatTimer)
-      listener.subscription.unsubscribe()
     }
   }, [isAdmin])
 
