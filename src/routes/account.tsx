@@ -4,11 +4,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { requireSupabase } from '@/lib/supabase-client'
 
 type Currency = string
-type Section = 'records' | 'cashin' | 'cashout' | 'bank' | 'bindForm' | 'password' | 'withdrawalPassword' | 'deposit' | 'terms'
+type Section = 'creditScore' | 'records' | 'cashin' | 'cashout' | 'bank' | 'bindForm' | 'password' | 'withdrawalPassword' | 'deposit' | 'terms'
 type BankAccount = { id: string; account_holder: string; bank_name: string; iban: string; account_number: string; mobile_number: string; created_at: string }
 type RecordRow = { id: string; type: string; description: string; amount: number; currency: Currency; status: string; created_at: string }
 const menu: {id: Section; label: string; icon: string}[] = [
-  {id:'records',label:'Records',icon:'receipt'},{id:'cashin',label:'Cash in',icon:'plus-circle'},
+  {id:'creditScore',label:'Credit Score',icon:'shield-check'},{id:'records',label:'Records',icon:'receipt'},{id:'cashin',label:'Cash in',icon:'plus-circle'},
   {id:'cashout',label:'Cash out',icon:'arrow-up-right'},{id:'bank',label:'Bind wallet',icon:'wallet'},
   {id:'password',label:'Change password',icon:'lock'},{id:'withdrawalPassword',label:'Withdrawal password',icon:'shield'},
   {id:'deposit',label:'About Us',icon:'info'},{id:'terms',label:'Terms & conditions',icon:'file-text'},
@@ -32,6 +32,8 @@ function AccountPage() {
   const [records,setRecords] = useState<RecordRow[]>([])
   const [banks,setBanks] = useState<BankAccount[]>([])
   const [balance,setBalance] = useState(0)
+  const [creditScore,setCreditScore] = useState(600)
+  const [creditHistory,setCreditHistory] = useState<any[]>([])
   const [hold,setHold] = useState(0)
   const [reservedWithdrawals,setReservedWithdrawals] = useState(0)
   const [projects,setProjects] = useState(0)
@@ -76,7 +78,7 @@ function AccountPage() {
       // Oman is UTC+4. Query the exact local day so the daily total is not limited by the 300-row history page.
       const omanDayStart = new Date(Date.UTC(omanYear, omanMonth - 1, omanDay) - 4 * 60 * 60 * 1000).toISOString()
       const omanNextDayStart = new Date(Date.UTC(omanYear, omanMonth - 1, omanDay + 1) - 4 * 60 * 60 * 1000).toISOString()
-      const [profile, wallet, tx, comm, topups, withdrawals, investments, bankRows, codeResult, holdRows, trialBonusRows, todayCommissionCredits, termsPage, aboutPageResult] = await Promise.all([
+      const [profile, wallet, tx, comm, topups, withdrawals, investments, bankRows, codeResult, holdRows, trialBonusRows, todayCommissionCredits, termsPage, aboutPageResult, creditScoreResult, creditHistoryResult] = await Promise.all([
         db.from('profiles').select('full_name,mobile,member_code').eq('id',id).maybeSingle(),
         db.from('wallet_balances').select('balance').eq('user_id',id).eq('currency','OMR').maybeSingle(),
         db.from('wallet_transactions').select('id,transaction_type,direction,amount,currency,status,description,created_at').eq('user_id',id).order('created_at',{ascending:false}).limit(300),
@@ -91,6 +93,8 @@ function AccountPage() {
         db.from('wallet_transactions').select('amount').eq('user_id',id).eq('transaction_type','commission').eq('direction','credit').eq('status','posted').eq('currency','OMR').gte('created_at',omanDayStart).lt('created_at',omanNextDayStart),
         db.from('site_content').select('title,content').eq('slug','terms').eq('published',true).maybeSingle(),
         db.from('site_content').select('title,content').eq('slug','about').eq('published',true).maybeSingle(),
+        db.from('member_credit_scores').select('score,updated_at').eq('user_id',id).maybeSingle(),
+        db.from('member_credit_score_history').select('id,previous_score,new_score,adjustment,reason,created_at').eq('user_id',id).order('created_at',{ascending:false}).limit(20),
       ])
       if(profile.error) throw profile.error
       if(wallet.error) throw wallet.error
@@ -103,6 +107,10 @@ function AccountPage() {
       if(codeResult.error) throw new Error('Apply the account security migration first: '+codeResult.error.message)
       if(holdRows.error) throw holdRows.error
       if(trialBonusRows.error) throw trialBonusRows.error
+      if(creditScoreResult.error) throw creditScoreResult.error
+      if(creditHistoryResult.error) throw creditHistoryResult.error
+      setCreditScore(Number(creditScoreResult.data?.score ?? 600))
+      setCreditHistory(creditHistoryResult.data ?? [])
       setName(profile.data?.full_name || auth.user.user_metadata?.full_name || auth.user.email?.split('@')[0] || 'Member')
       setMobile(profile.data?.mobile || auth.user.user_metadata?.mobile || '')
       setMemberCode(profile.data?.member_code == null ? null : Number(profile.data.member_code))
@@ -230,6 +238,7 @@ function AccountPage() {
           {section ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-3 sm:p-6"><section role="dialog" aria-modal="true" aria-label="Account details" className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-xl border border-[#e5e0da] bg-white p-4 shadow-2xl sm:p-6"><div className="mb-5 flex items-center justify-between border-b border-[#eee9e2] pb-3"><span className="text-xs font-semibold uppercase tracking-[0.16em] text-[#9b8149]">Account details</span><button type="button" onClick={()=>{setSection(null);setError('');setNotice('')}} className="rounded-md border border-[#e5e1dc] px-3 py-2 text-sm hover:bg-[#faf9f7]">Close ✕</button></div>
             {error?<p role="alert" className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>:null}
             {notice?<p role="status" className="mb-4 rounded-md bg-[#f7f1e4] p-3 text-sm text-[#625638]">{notice}</p>:null}
+            {section==='creditScore'?<><div className="mb-5"><p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#9b8149]">Account standing</p><h2 className="display text-3xl">Credit Score</h2><p className="mt-1 text-sm text-[#85817b]">Your current credit score and recent score changes.</p></div><div className="mx-auto max-w-xl rounded-2xl border border-[#e5e0da] bg-white p-5 shadow-sm"><CreditScoreGauge score={creditScore}/><div className="mt-4 grid grid-cols-2 gap-3"><div className="rounded-lg bg-[#f7f5f1] p-3"><p className="text-xs text-[#85817b]">Current score</p><p className="mt-1 text-xl font-bold">{creditScore} / 850</p></div><div className="rounded-lg bg-[#f7f5f1] p-3"><p className="text-xs text-[#85817b]">Last updated</p><p className="mt-1 text-sm font-semibold">{creditHistory[0]?.created_at ? fmtDate(creditHistory[0].created_at) : 'Not yet adjusted'}</p></div></div></div><div className="mt-5"><h3 className="mb-3 text-sm font-semibold">Score history</h3>{creditHistory.length?<div className="divide-y rounded-lg border">{creditHistory.map(item=><div key={item.id} className="flex items-center justify-between gap-3 p-3 text-sm"><div><p className="font-semibold">{item.previous_score} → {item.new_score}</p><p className="mt-1 text-xs text-[#85817b]">{item.reason}</p><p className="mt-1 text-[10px] text-[#999]">{fmtDate(item.created_at)}</p></div><strong className={item.adjustment>0?'text-emerald-700':'text-red-600'}>{item.adjustment>0?'+':''}{item.adjustment}</strong></div>)}</div>:<p className="rounded-lg border border-dashed p-5 text-center text-sm text-[#85817b]">No score changes recorded yet.</p>}</div></>:null}
             {section==='records'?<><div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#9b8149]">Account activity</p><h2 className="display text-3xl">Records</h2><p className="mt-1 text-sm text-[#85817b]">Your wallet, property and account transaction history.</p></div><span className="rounded-full border border-[#e5e1dc] bg-[#faf9f7] px-3 py-2 text-xs text-[#777]">{filtered.length} records</span></div><div className="mb-4 flex flex-wrap gap-2">{['All','Welcome bonus','Trial bonus','Trial reset','Wallet deduction','Cash in','Activation','Property','Commission','Cash out','Refund','Adjustment'].map(x=><button key={x} type="button" onClick={()=>setFilter(x)} className={`rounded-lg border px-3 py-2 text-[11px] ${filter===x?'border-[#211e1c] bg-[#211e1c] text-white':'border-[#e5e1dc] text-[#666]'}`}>{x}</button>)}</div><div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-xs"><thead><tr className="border-b text-[9px] uppercase tracking-widest text-[#999]"><th className="px-3 py-3">Type</th><th className="px-3 py-3">Description</th><th className="px-3 py-3">Amount</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Date</th></tr></thead><tbody>{filtered.map(r=><tr key={r.id} className="border-b last:border-0"><td className="px-3 py-4">{r.type}</td><td className="px-3 py-4">{r.description}</td><td className="whitespace-nowrap px-3 py-4">{r.amount<0?'−':'+'}{recordedMoney(Math.abs(r.amount),r.currency)}</td><td className="px-3 py-4"><span className="rounded-full bg-[#f2eae8] px-3 py-1 capitalize">{r.status}</span></td><td className="whitespace-nowrap px-3 py-4">{fmtDate(r.created_at)}</td></tr>)}{filtered.length===0?<tr><td colSpan={5} className="p-10 text-center text-[#888]">No records found for this filter.</td></tr>:null}</tbody></table></div></>:null}
             {section==='cashin'?<><h2 className="display text-3xl">Cash in</h2><p className="mt-3 text-sm text-[#777]">Submit a deposit request, then contact customer support for the payment instructions. Your wallet is credited only after administrator review.</p><Link to="/support" className="mt-6 inline-flex rounded-md bg-[#211e1c] px-5 py-3 text-sm text-white">Contact Customer Support</Link></>:null}
             {section==='cashout'?<><h2 className="display text-3xl">Cash out</h2><form onSubmit={e=>void requestCashOut(e)} className="mt-6 grid max-w-xl gap-4"><div className="rounded-lg bg-[#f8f6f3] p-4 text-sm">Available wallet balance <strong className="float-right">{money(Math.max(0,balance-hold-reservedWithdrawals),'OMR')}</strong></div><label className="grid gap-2 text-xs text-[#777]">Bank account<select className={field} value={bankId} onChange={e=>setBankId(e.target.value)}><option value="">Select bound bank account</option>{banks.map(b=><option key={b.id} value={b.id}>{b.bank_name} ·••{b.account_number.slice(-4)}</option>)}</select></label>{!banks.length?<p className="text-sm text-red-700">No bank account is bound. Bind a bank account first. <button type="button" onClick={()=>setSection('bank')} className="underline">Bind wallet</button></p>:null}<label className="grid gap-2 text-xs text-[#777]">Amount (OMR)<input className={field} type="number" min="3" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} required/></label><label className="grid gap-2 text-xs text-[#777]">Withdrawal password{!hasWithdrawalCode?<span className="text-red-700">Not set · <button type="button" onClick={()=>setSection('withdrawalPassword')} className="underline">Set withdrawal password</button></span>:null}<input className={field} type="password" name="withdrawal-password" autoComplete="new-password" inputMode="numeric" maxLength={12} value={withdrawalCode} onChange={e=>setWithdrawalCode(e.target.value.replace(/\D/g,''))} placeholder="Enter withdrawal password" required/></label><div className="flex gap-3"><button type="button" onClick={()=>setSection('records')} className="rounded-md border px-5 py-3 text-sm">Cancel</button><button className={button} disabled={busy||!banks.length||!hasWithdrawalCode}>Request cash out</button></div></form></>:null}
@@ -261,3 +270,10 @@ function AccountMenuIcon({name}:{name:string}) {
   return <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#d8c79f] bg-[#faf7ef] text-[#806a37]"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-[17px] w-[17px]" aria-hidden="true">{paths[name] ?? paths.receipt}</svg></span>
 }
 function Stat({value,label}:{value:string;label:string}){return <div className="rounded-lg bg-[#f7f5f3] px-3 py-3"><strong className="block text-sm">{value}</strong><span className="mt-1 block text-[11px] text-[#85817b]">{label}</span></div>}
+
+function CreditScoreGauge({score}:{score:number}) {
+ const value=Math.max(0,Math.min(850,score)); const angle=-90+(value/850)*180;
+ const x=170+105*Math.cos(angle*Math.PI/180); const y=166+105*Math.sin(angle*Math.PI/180);
+ const label=value<400?'Needs improvement':value<600?'Fair':value<700?'Good':value<780?'Very good':'Excellent';
+ return <div className="text-center"><h3 className="text-lg font-semibold text-[#292722]">My Credit Score</h3><svg viewBox="0 0 340 220" className="mx-auto mt-2 w-full max-w-[380px]" role="img" aria-label={`Credit score ${value} out of 850`}><path d="M42 166 A128 128 0 0 1 298 166" fill="none" stroke="#e5e7eb" strokeWidth="22" strokeLinecap="round"/>{[['#dc5555',0,36],['#e9a23b',36,72],['#d8c943',72,108],['#8fbd54',108,144],['#15966b',144,180]].map(([color,start,end],i)=><path key={i} d={`M ${170+128*Math.cos((180-start)*Math.PI/180)} ${166-128*Math.sin((180-start)*Math.PI/180)} A128 128 0 0 1 ${170+128*Math.cos((180-end)*Math.PI/180)} ${166-128*Math.sin((180-end)*Math.PI/180)}`} fill="none" stroke={String(color)} strokeWidth="22" strokeLinecap="round"/>)}<path d={`M170 166 L${x} ${y}`} stroke="#292722" strokeWidth="5" strokeLinecap="round"/><circle cx="170" cy="166" r="10" fill="#292722"/><text x="170" y="126" fontSize="38" fontWeight="700" textAnchor="middle" fill="#292722">{value}</text><text x="170" y="146" fontSize="12" fontWeight="600" textAnchor="middle" fill="#777">{label.toUpperCase()}</text><text x="34" y="198" fontSize="12" fill="#777">0</text><text x="306" y="198" fontSize="12" textAnchor="end" fill="#777">850</text></svg><p className="font-semibold text-[#15966b]">{label} Credit Score</p><p className="mt-1 text-xs text-[#85817b]">Maximum score: 850</p></div>
+}
