@@ -102,6 +102,10 @@ function AdminPage() {
   const [activityData, setActivityData] = useState<Record<string, Row[]>>({})
   const [activityLoading, setActivityLoading] = useState(false)
   const [activityError, setActivityError] = useState('')
+  const [creditAdjustment, setCreditAdjustment] = useState('')
+  const [creditReason, setCreditReason] = useState('')
+  const [creditSaving, setCreditSaving] = useState(false)
+  const [creditError, setCreditError] = useState('')
   const [enquirySearch, setEnquirySearch] = useState('')
   const [enquiryStatus, setEnquiryStatus] = useState('all')
   const [enquiryFromDate, setEnquiryFromDate] = useState('')
@@ -693,6 +697,8 @@ function AdminPage() {
         presence: client.from('member_presence').select('last_seen_at').eq('user_id', userId).maybeSingle(),
         bankAccounts: client.from('member_bank_accounts').select('*').eq('user_id', userId).order('updated_at', { ascending: false }),
         accountState: client.from('account_states').select('*').eq('user_id', userId).maybeSingle(),
+        creditScore: client.from('member_credit_scores').select('score,updated_at').eq('user_id', userId).maybeSingle(),
+        creditHistory: client.from('member_credit_score_history').select('id,previous_score,new_score,adjustment,reason,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
       }
       const names = Object.keys(queries) as (keyof typeof queries)[]
       const results = await Promise.all(names.map((name) => queries[name]))
@@ -706,13 +712,41 @@ function AdminPage() {
       } else {
         next.wallet = [{ balance: 0, hold_balance: next.walletDetails[0]?.hold_balance ?? 0 }]
       }
+      if (!next.creditScore.length) next.creditScore = [{ score: 600 }]
       setActivityCustomer(customer as Row)
       setActivityData(next)
+      setCreditAdjustment('')
+      setCreditReason('')
+      setCreditError('')
     } catch (cause) {
       setActivityError(errorMessage(cause, 'Could not load this customer activity.'))
     } finally {
       setActivityLoading(false)
     }
+  }
+
+  const adjustCustomerCreditScore = async (direction: 1 | -1) => {
+    const amount = Number(creditAdjustment)
+    if (!activityCustomer?.id || !Number.isInteger(amount) || amount < 1 || amount > 850) {
+      setCreditError('Enter a whole-number adjustment from 1 to 850.')
+      return
+    }
+    if (!creditReason.trim()) { setCreditError('Enter a reason for this score adjustment.'); return }
+    setCreditSaving(true); setCreditError('')
+    try {
+      const { data, error: rpcError } = await requireSupabase().rpc('admin_adjust_member_credit_score', {
+        p_user_id: text(activityCustomer.id), p_adjustment: amount * direction, p_reason: creditReason.trim(),
+      })
+      if (rpcError) throw rpcError
+      const { data: history, error: historyError } = await requireSupabase().from('member_credit_score_history')
+        .select('id,previous_score,new_score,adjustment,reason,created_at')
+        .eq('user_id', text(activityCustomer.id)).order('created_at', { ascending: false }).limit(20)
+      if (historyError) throw historyError
+      setActivityData(current => ({ ...current, creditScore: [{ score: Number(data) }], creditHistory: history ?? [] }))
+      setCreditAdjustment(''); setCreditReason('')
+    } catch (cause) {
+      setCreditError(errorMessage(cause, 'Could not update this customer credit score.'))
+    } finally { setCreditSaving(false) }
   }
 
   useEffect(() => {
@@ -1763,6 +1797,19 @@ function AdminPage() {
                   <div><h3 className="display text-xl">{text(activityCustomer.full_name) || 'Customer'}</h3><p className="mt-1 text-xs text-ink-soft">ID: {String(activityCustomer.member_code ?? '').padStart(4, '0')} · {text(activityCustomer.mobile) || 'No phone number'}</p><p className="mt-2 text-xs text-ink-soft">Joined: {date(activityCustomer.created_at)} · Account: {text(activityData.accountState?.[0]?.status) || 'Status not recorded'}</p></div>
                   <div className="sm:text-right"><p className="text-xs text-ink-soft">Live customer status</p><p className="mt-1 text-sm font-semibold">{activityData.presence?.[0]?.last_seen_at && Date.now() - Date.parse(String(activityData.presence[0].last_seen_at)) <= 90000 ? 'Online' : 'Offline'}</p><p className="mt-1 text-[11px] text-ink-soft">Last active: {date(activityData.presence?.[0]?.last_seen_at)}</p><p className="mt-1 text-[10px] text-ink-soft">Status refreshes every 15 seconds</p></div>
                 </section>
+                <section className="grid gap-4 border border-border bg-card p-5">
+                  <div><p className="eyebrow text-brass">Customer credit profile</p><h3 className="display text-xl">Credit Score</h3><p className="mt-1 text-xs text-ink-soft">Adjust this customer's score. Changes are recorded in the score history.</p></div>
+                  <div className="mx-auto w-full max-w-md rounded-xl border border-border bg-background p-4">
+                    <CreditScoreGauge score={Number(activityData.creditScore?.[0]?.score ?? 600)} />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="grid gap-1 text-xs text-ink-soft">Points to change<input className={inputClass} type="number" min="1" max="850" step="1" value={creditAdjustment} onChange={event => setCreditAdjustment(event.target.value)} placeholder="e.g. 20"/></label>
+                    <label className="grid gap-1 text-xs text-ink-soft">Reason<input className={inputClass} maxLength={240} value={creditReason} onChange={event => setCreditReason(event.target.value)} placeholder="Reason for adjustment"/></label>
+                  </div>
+                  {creditError ? <p role="alert" className="text-xs text-destructive">{creditError}</p> : null}
+                  <div className="flex flex-wrap gap-2"><button type="button" disabled={creditSaving} className={buttonClass} onClick={() => void adjustCustomerCreditScore(1)}>Increase score</button><button type="button" disabled={creditSaving} className={softButton} onClick={() => void adjustCustomerCreditScore(-1)}>Decrease score</button></div>
+                  <div><h4 className="mb-2 text-sm font-semibold">Score adjustment history</h4>{(activityData.creditHistory ?? []).length ? <div className="divide-y divide-border rounded border border-border">{activityData.creditHistory.map((item: Row) => <div key={text(item.id)} className="flex items-center justify-between gap-3 p-3 text-xs"><div><strong>{item.previous_score} → {item.new_score}</strong><p className="mt-1 text-ink-soft">{text(item.reason)} · {date(item.created_at)}</p></div><strong className={Number(item.adjustment)>0?'text-emerald-600':'text-destructive'}>{Number(item.adjustment)>0?'+':''}{item.adjustment}</strong></div>)}</div> : <p className="text-xs text-ink-soft">No score changes recorded yet.</p>}</div>
+                </section>
                 <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Wallet balance</p><p className="display mt-2 text-xl">{money(activityData.wallet?.[0]?.balance ?? 0, 'OMR')}</p><p className="mt-1 text-[11px] text-ink-soft">Hold: {money(activityData.wallet?.[0]?.hold_balance ?? 0, 'OMR')}</p></div>
                   <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Wallet credits</p><p className="display mt-2 text-xl">{money((activityData.ledger ?? []).filter((x) => x.direction === 'credit' && x.status === 'posted').reduce((sum, x) => sum + Number(x.amount || 0), 0) + (activityData.trialBonus ?? []).filter((x) => x.direction === 'credit').reduce((sum, x) => sum + Number(x.amount || 0), 0), 'OMR')}</p></div>
@@ -2051,4 +2098,14 @@ function SupportConversation({ threadId, customerId, status, onStatusChange, onS
     return () => { active = false }
   }, [threadId])
   return <div className="flex min-h-80 flex-col border border-border bg-card"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4"><div><h2 className="display text-xl">Conversation</h2><p className="mt-1 text-[0.65rem] text-ink-soft">Status: {status}</p></div>{threadId ? status.toLowerCase() === 'closed' ? <button type="button" disabled={busy} onClick={() => onStatusChange('open')} className={softButton}>Reopen conversation</button> : <button type="button" disabled={busy} onClick={() => onStatusChange('closed')} className={softButton}>Close conversation</button> : null}</div>{!threadId ? <p className="m-auto p-6 text-sm text-ink-soft">Select a support conversation.</p> : <><div className="flex-1 space-y-3 p-5">{loadError ? <p role="alert" className="text-xs text-destructive">{loadError}</p> : null}{messages.map((message) => { const fromCustomer = text(message.sender_id) === customerId; return <article key={message.id} className={fromCustomer ? 'mr-5 border border-border bg-card p-3' : 'ml-5 border border-brass/30 bg-brass/5 p-3'}><p className="mb-1 text-[0.6rem] font-semibold uppercase tracking-wider text-ink-soft">{fromCustomer ? 'Customer' : 'Admin'}</p><p className="whitespace-pre-wrap break-words text-xs leading-6">{text(message.message)}</p><p className="mt-2 text-right text-[0.6rem] text-ink-soft">{date(message.created_at)}</p></article> })}</div>{status.toLowerCase() === 'closed' ? <div className="border-t border-border bg-background p-5"><p className="text-sm text-ink-soft">This conversation is closed. Reopen it to send another reply.</p></div> : <form onSubmit={onSend} className="grid gap-3 border-t border-border p-5"><textarea required rows={3} maxLength={5000} className={inputClass} placeholder="Write a reply…" value={reply} onChange={(event) => setReply(event.target.value)} /><div className="flex items-center justify-between gap-3"><span className="text-[0.65rem] text-ink-soft">{reply.length}/5000</span><button disabled={busy || !reply.trim()} className={buttonClass}>Send reply <ArrowRight /></button></div></form>}</>}</div>
+}
+
+function CreditScoreGauge({ score }: { score: number }) {
+  const value = Math.max(0, Math.min(850, score))
+  const angle = -90 + (value / 850) * 180
+  const x = 170 + 105 * Math.cos(angle * Math.PI / 180)
+  const y = 166 + 105 * Math.sin(angle * Math.PI / 180)
+  const label = value < 400 ? 'Needs improvement' : value < 600 ? 'Fair' : value < 700 ? 'Good' : value < 780 ? 'Very good' : 'Excellent'
+  const segments = [{ color: '#dc5555', start: 0, end: 36 }, { color: '#e9a23b', start: 36, end: 72 }, { color: '#d8c943', start: 72, end: 108 }, { color: '#8fbd54', start: 108, end: 144 }, { color: '#15966b', start: 144, end: 180 }]
+  return <div className="text-center"><svg viewBox="0 0 340 220" className="mx-auto w-full max-w-[380px]" role="img" aria-label={`Credit score ${value} out of 850`}><path d="M42 166 A128 128 0 0 1 298 166" fill="none" stroke="#e5e7eb" strokeWidth="22" strokeLinecap="round"/>{segments.map((segment, index) => <path key={index} d={`M ${170+128*Math.cos((180-segment.start)*Math.PI/180)} ${166-128*Math.sin((180-segment.start)*Math.PI/180)} A128 128 0 0 1 ${170+128*Math.cos((180-segment.end)*Math.PI/180)} ${166-128*Math.sin((180-segment.end)*Math.PI/180)}`} fill="none" stroke={segment.color} strokeWidth="22" strokeLinecap="round"/>)}<path d={`M170 166 L${x} ${y}`} stroke="currentColor" strokeWidth="5" strokeLinecap="round"/><circle cx="170" cy="166" r="10" fill="currentColor"/><text x="170" y="126" fontSize="38" fontWeight="700" textAnchor="middle" fill="currentColor">{value}</text><text x="170" y="146" fontSize="12" fontWeight="600" textAnchor="middle" fill="currentColor">{label.toUpperCase()}</text><text x="34" y="198" fontSize="12" fill="currentColor">0</text><text x="306" y="198" fontSize="12" textAnchor="end" fill="currentColor">850</text></svg><p className="font-semibold text-emerald-700">{label} Credit Score</p><p className="mt-1 text-xs text-ink-soft">{value} / 850</p></div>
 }
