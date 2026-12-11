@@ -12,13 +12,14 @@ import siteMetadata from '../metadata.json'
 // Admin data spans several Supabase tables whose generated client schema is not yet unified.
 // Keep these dynamically selected admin rows flexible until database.types.ts is generated.
 type Row = any
-type Section = 'overview' | 'properties' | 'badges' | 'enquiries' | 'users' | 'activity' | 'promotions' | 'finance' | 'investments' | 'commissions' | 'verifications' | 'tasks' | 'payments' | 'content' | 'team' | 'support' | 'settings' | 'transactions' | 'fortune' | 'deductions'
+type Section = 'overview' | 'properties' | 'badges' | 'enquiries' | 'users' | 'creditScore' | 'activity' | 'promotions' | 'finance' | 'investments' | 'commissions' | 'verifications' | 'tasks' | 'payments' | 'content' | 'team' | 'support' | 'settings' | 'transactions' | 'fortune' | 'deductions'
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'overview', label: 'Dashboard' },
   { id: 'properties', label: 'Projects' },
   { id: 'badges', label: 'Badge Management' },
   { id: 'enquiries', label: 'Enquiries' },
   { id: 'users', label: 'Users' },
+  { id: 'creditScore', label: 'Credit Score' },
   { id: 'promotions', label: 'Promotions' },
   { id: 'fortune', label: 'Fortune Box' },
   { id: 'finance', label: 'Cashout' },
@@ -106,6 +107,12 @@ function AdminPage() {
   const [creditReason, setCreditReason] = useState('')
   const [creditSaving, setCreditSaving] = useState(false)
   const [creditError, setCreditError] = useState('')
+  const [creditCustomerSearch, setCreditCustomerSearch] = useState('')
+  const [creditCustomer, setCreditCustomer] = useState<Row | null>(null)
+  const [creditScoreData, setCreditScoreData] = useState<Row[]>([])
+  const [creditHistoryData, setCreditHistoryData] = useState<Row[]>([])
+  const [creditCustomerLoading, setCreditCustomerLoading] = useState(false)
+  const [creditCustomerError, setCreditCustomerError] = useState('')
   const [enquirySearch, setEnquirySearch] = useState('')
   const [enquiryStatus, setEnquiryStatus] = useState('all')
   const [enquiryFromDate, setEnquiryFromDate] = useState('')
@@ -723,6 +730,42 @@ function AdminPage() {
     } finally {
       setActivityLoading(false)
     }
+  }
+
+  const searchCreditScoreCustomer = async () => {
+    const memberCode = creditCustomerSearch.replace(/\D/g, '').slice(-4)
+    if (memberCode.length !== 4) return
+    setCreditCustomerLoading(true); setCreditCustomerError(''); setCreditCustomer(null); setCreditScoreData([]); setCreditHistoryData([]); setCreditError('')
+    try {
+      const client = requireSupabase()
+      const { data: customer, error: customerError } = await client.from('profiles').select('id,member_code,full_name,mobile').eq('member_code', Number(memberCode)).maybeSingle()
+      if (customerError) throw customerError
+      if (!customer) throw new Error('No customer found with this ID.')
+      const [scoreResult, historyResult] = await Promise.all([
+        client.from('member_credit_scores').select('score,updated_at').eq('user_id', text(customer.id)).maybeSingle(),
+        client.from('member_credit_score_history').select('id,previous_score,new_score,adjustment,reason,created_at').eq('user_id', text(customer.id)).order('created_at', { ascending: false }).limit(20),
+      ])
+      if (scoreResult.error) throw scoreResult.error
+      if (historyResult.error) throw historyResult.error
+      setCreditCustomer(customer as Row); setCreditScoreData([scoreResult.data ?? { score: 600 }]); setCreditHistoryData(historyResult.data ?? [])
+      setCreditAdjustment(''); setCreditReason('')
+    } catch (cause) { setCreditCustomerError(errorMessage(cause, 'Could not load this customer credit score.')) }
+    finally { setCreditCustomerLoading(false) }
+  }
+
+  const adjustSearchedCustomerCreditScore = async (direction: 1 | -1) => {
+    const amount = Number(creditAdjustment)
+    if (!creditCustomer?.id || !Number.isInteger(amount) || amount < 1 || amount > 850) { setCreditError('Enter a whole-number adjustment from 1 to 850.'); return }
+    if (!creditReason.trim()) { setCreditError('Enter a reason for this score adjustment.'); return }
+    setCreditSaving(true); setCreditError('')
+    try {
+      const { data, error: rpcError } = await requireSupabase().rpc('admin_adjust_member_credit_score', { p_user_id: text(creditCustomer.id), p_adjustment: amount * direction, p_reason: creditReason.trim() })
+      if (rpcError) throw rpcError
+      const { data: history, error: historyError } = await requireSupabase().from('member_credit_score_history').select('id,previous_score,new_score,adjustment,reason,created_at').eq('user_id', text(creditCustomer.id)).order('created_at', { ascending: false }).limit(20)
+      if (historyError) throw historyError
+      setCreditScoreData([{ score: Number(data) }]); setCreditHistoryData(history ?? []); setCreditAdjustment(''); setCreditReason('')
+    } catch (cause) { setCreditError(errorMessage(cause, 'Could not update this customer credit score.')) }
+    finally { setCreditSaving(false) }
   }
 
   const adjustCustomerCreditScore = async (direction: 1 | -1) => {
@@ -1781,6 +1824,30 @@ function AdminPage() {
             </section> : null}
 
 
+            {section === 'creditScore' ? <section className="grid min-h-[60vh] gap-5">
+              <div><p className="eyebrow text-brass">Customer score management</p><h2 className="display text-2xl">Credit Score</h2><p className="mt-1 text-sm text-ink-soft">Search for a customer by their four-digit ID to view and adjust their credit score.</p></div>
+              <form className="grid gap-3 border border-border bg-card p-5 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={(event) => { event.preventDefault(); void searchCreditScoreCustomer() }}>
+                <label className="grid gap-2 text-xs text-ink-soft">Customer ID<input inputMode="numeric" maxLength={4} className={inputClass} placeholder="Enter 4-digit customer ID" value={creditCustomerSearch} onChange={(event) => { setCreditCustomerSearch(event.target.value.replace(/\D/g, '').slice(0, 4)); setCreditCustomer(null); setCreditScoreData([]); setCreditHistoryData([]); setCreditCustomerError(''); setCreditError('') }} /></label>
+                <button type="submit" className={buttonClass + ' self-end'} disabled={creditCustomerSearch.length !== 4 || creditCustomerLoading}>{creditCustomerLoading ? 'Searching…' : 'Search customer'} <ArrowRight /></button>
+              </form>
+              {creditCustomerError ? <p role="alert" className="border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{creditCustomerError}</p> : null}
+              {creditCustomerLoading ? <p className="border border-border bg-card p-8 text-center text-sm text-ink-soft">Loading customer credit score…</p> : null}
+              {creditCustomer ? <div className="grid gap-5">
+                <section className="grid gap-3 border border-brass/40 bg-card p-5 sm:grid-cols-2"><div><h3 className="display text-xl">{text(creditCustomer.full_name) || 'Customer'}</h3><p className="mt-1 text-xs text-ink-soft">ID: {String(creditCustomer.member_code ?? '').padStart(4, '0')} · {text(creditCustomer.mobile) || 'No phone number'}</p></div><div className="sm:text-right"><p className="text-xs text-ink-soft">Current credit score</p><p className="mt-1 text-sm font-semibold">{Number(creditScoreData[0]?.score ?? 600)} / 850</p></div></section>
+                <section className="grid gap-4 border border-border bg-card p-5">
+                  <div><p className="eyebrow text-brass">Customer credit profile</p><h3 className="display text-xl">Credit Score</h3><p className="mt-1 text-xs text-ink-soft">Adjust this customer's score. Every change is recorded in the score history.</p></div>
+                  <div className="mx-auto w-full max-w-md rounded-xl border border-border bg-background p-4"><CreditScoreGauge score={Number(creditScoreData[0]?.score ?? 600)} /></div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="grid gap-1 text-xs text-ink-soft">Points to change<input className={inputClass} type="number" min="1" max="850" step="1" value={creditAdjustment} onChange={event => setCreditAdjustment(event.target.value)} placeholder="e.g. 20"/></label>
+                    <label className="grid gap-1 text-xs text-ink-soft">Reason<input className={inputClass} maxLength={240} value={creditReason} onChange={event => setCreditReason(event.target.value)} placeholder="Reason for adjustment"/></label>
+                  </div>
+                  {creditError ? <p role="alert" className="text-xs text-destructive">{creditError}</p> : null}
+                  <div className="flex flex-wrap gap-2"><button type="button" disabled={creditSaving} className={buttonClass} onClick={() => void adjustSearchedCustomerCreditScore(1)}>Increase score</button><button type="button" disabled={creditSaving} className={softButton} onClick={() => void adjustSearchedCustomerCreditScore(-1)}>Decrease score</button></div>
+                  <div><h4 className="mb-2 text-sm font-semibold">Score adjustment history</h4>{creditHistoryData.length ? <div className="divide-y divide-border rounded border border-border">{creditHistoryData.map((item: Row) => <div key={text(item.id)} className="flex items-center justify-between gap-3 p-3 text-xs"><div><strong>{item.previous_score} → {item.new_score}</strong><p className="mt-1 text-ink-soft">{text(item.reason)} · {date(item.created_at)}</p></div><strong className={Number(item.adjustment)>0?'text-emerald-600':'text-destructive'}>{Number(item.adjustment)>0?'+':''}{item.adjustment}</strong></div>)}</div> : <p className="text-xs text-ink-soft">No score changes recorded yet.</p>}</div>
+                </section>
+              </div> : null}
+            </section> : null}
+
             {section === 'activity' ? <section className="grid min-h-[70vh] gap-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div><p className="eyebrow text-brass">Customer overview</p><h2 className="display text-2xl">Customer Activity</h2><p className="mt-1 text-sm text-ink-soft">Search by four-digit customer ID to review property orders, level, wallet, deposits and linked bank account.</p></div>
@@ -1797,19 +1864,7 @@ function AdminPage() {
                   <div><h3 className="display text-xl">{text(activityCustomer.full_name) || 'Customer'}</h3><p className="mt-1 text-xs text-ink-soft">ID: {String(activityCustomer.member_code ?? '').padStart(4, '0')} · {text(activityCustomer.mobile) || 'No phone number'}</p><p className="mt-2 text-xs text-ink-soft">Joined: {date(activityCustomer.created_at)} · Account: {text(activityData.accountState?.[0]?.status) || 'Status not recorded'}</p></div>
                   <div className="sm:text-right"><p className="text-xs text-ink-soft">Live customer status</p><p className="mt-1 text-sm font-semibold">{activityData.presence?.[0]?.last_seen_at && Date.now() - Date.parse(String(activityData.presence[0].last_seen_at)) <= 90000 ? 'Online' : 'Offline'}</p><p className="mt-1 text-[11px] text-ink-soft">Last active: {date(activityData.presence?.[0]?.last_seen_at)}</p><p className="mt-1 text-[10px] text-ink-soft">Status refreshes every 15 seconds</p></div>
                 </section>
-                <section className="grid gap-4 border border-border bg-card p-5">
-                  <div><p className="eyebrow text-brass">Customer credit profile</p><h3 className="display text-xl">Credit Score</h3><p className="mt-1 text-xs text-ink-soft">Adjust this customer's score. Changes are recorded in the score history.</p></div>
-                  <div className="mx-auto w-full max-w-md rounded-xl border border-border bg-background p-4">
-                    <CreditScoreGauge score={Number(activityData.creditScore?.[0]?.score ?? 600)} />
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="grid gap-1 text-xs text-ink-soft">Points to change<input className={inputClass} type="number" min="1" max="850" step="1" value={creditAdjustment} onChange={event => setCreditAdjustment(event.target.value)} placeholder="e.g. 20"/></label>
-                    <label className="grid gap-1 text-xs text-ink-soft">Reason<input className={inputClass} maxLength={240} value={creditReason} onChange={event => setCreditReason(event.target.value)} placeholder="Reason for adjustment"/></label>
-                  </div>
-                  {creditError ? <p role="alert" className="text-xs text-destructive">{creditError}</p> : null}
-                  <div className="flex flex-wrap gap-2"><button type="button" disabled={creditSaving} className={buttonClass} onClick={() => void adjustCustomerCreditScore(1)}>Increase score</button><button type="button" disabled={creditSaving} className={softButton} onClick={() => void adjustCustomerCreditScore(-1)}>Decrease score</button></div>
-                  <div><h4 className="mb-2 text-sm font-semibold">Score adjustment history</h4>{(activityData.creditHistory ?? []).length ? <div className="divide-y divide-border rounded border border-border">{activityData.creditHistory.map((item: Row) => <div key={text(item.id)} className="flex items-center justify-between gap-3 p-3 text-xs"><div><strong>{item.previous_score} → {item.new_score}</strong><p className="mt-1 text-ink-soft">{text(item.reason)} · {date(item.created_at)}</p></div><strong className={Number(item.adjustment)>0?'text-emerald-600':'text-destructive'}>{Number(item.adjustment)>0?'+':''}{item.adjustment}</strong></div>)}</div> : <p className="text-xs text-ink-soft">No score changes recorded yet.</p>}</div>
-                </section>
+                
                 <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Wallet balance</p><p className="display mt-2 text-xl">{money(activityData.wallet?.[0]?.balance ?? 0, 'OMR')}</p><p className="mt-1 text-[11px] text-ink-soft">Hold: {money(activityData.wallet?.[0]?.hold_balance ?? 0, 'OMR')}</p></div>
                   <div className="border border-border bg-card p-4"><p className="text-xs text-ink-soft">Wallet credits</p><p className="display mt-2 text-xl">{money((activityData.ledger ?? []).filter((x) => x.direction === 'credit' && x.status === 'posted').reduce((sum, x) => sum + Number(x.amount || 0), 0) + (activityData.trialBonus ?? []).filter((x) => x.direction === 'credit').reduce((sum, x) => sum + Number(x.amount || 0), 0), 'OMR')}</p></div>
