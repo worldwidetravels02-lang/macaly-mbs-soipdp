@@ -747,7 +747,7 @@ function AdminPage() {
       ])
       if (scoreResult.error) throw scoreResult.error
       if (historyResult.error) throw historyResult.error
-      setCreditCustomer(customer as Row); setCreditScoreData([scoreResult.data ?? { score: 600 }]); setCreditHistoryData(historyResult.data ?? [])
+      setCreditCustomer(customer as Row); setCreditScoreData([scoreResult.data ?? { score: 71 }]); setCreditHistoryData(historyResult.data ?? [])
       setCreditAdjustment(''); setCreditReason('')
     } catch (cause) { setCreditCustomerError(errorMessage(cause, 'Could not load this customer credit score.')) }
     finally { setCreditCustomerLoading(false) }
@@ -770,8 +770,8 @@ function AdminPage() {
 
   const adjustCustomerCreditScore = async (direction: 1 | -1) => {
     const amount = Number(creditAdjustment)
-    if (!activityCustomer?.id || !Number.isInteger(amount) || amount < 1 || amount > 850) {
-      setCreditError('Enter a whole-number adjustment from 1 to 850.')
+    if (!activityCustomer?.id || !Number.isInteger(amount) || amount < 1 || amount > 100) {
+      setCreditError('Enter a whole-number adjustment from 1 to 100.')
       return
     }
     if (!creditReason.trim()) { setCreditError('Enter a reason for this score adjustment.'); return }
