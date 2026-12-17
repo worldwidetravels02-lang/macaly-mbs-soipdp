@@ -23,6 +23,7 @@ const adminItems = [
   ['badges','Badge Management'],
   ['enquiries','Enquiries'],
   ['users','Users'],
+  ['creditScore','Credit Score'],
   ['activity','Activity'],
   ['promotions','Promotions'],
   ['fortune','Fortune Box'],
