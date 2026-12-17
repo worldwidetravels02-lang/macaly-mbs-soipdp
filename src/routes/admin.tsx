@@ -1824,11 +1824,11 @@ function AdminPage() {
             </section> : null}
 
 
-            {section === 'creditScore' ? <section className="grid min-h-[60vh] gap-5">
+            {section === 'creditScore' ? <section className="grid gap-5">
               <div><p className="eyebrow text-brass">Customer score management</p><h2 className="display text-2xl">Credit Score</h2><p className="mt-1 text-sm text-ink-soft">Search for a customer by their four-digit ID to view and adjust their credit score.</p></div>
-              <form className="grid gap-3 border border-border bg-card p-5 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={(event) => { event.preventDefault(); void searchCreditScoreCustomer() }}>
-                <label className="grid gap-2 text-xs text-ink-soft">Customer ID<input inputMode="numeric" maxLength={4} className={inputClass} placeholder="Enter 4-digit customer ID" value={creditCustomerSearch} onChange={(event) => { setCreditCustomerSearch(event.target.value.replace(/\D/g, '').slice(0, 4)); setCreditCustomer(null); setCreditScoreData([]); setCreditHistoryData([]); setCreditCustomerError(''); setCreditError('') }} /></label>
-                <button type="submit" className={buttonClass + ' self-end'} disabled={creditCustomerSearch.length !== 4 || creditCustomerLoading}>{creditCustomerLoading ? 'Searching…' : 'Search customer'} <ArrowRight /></button>
+              <form className="mx-auto grid w-full max-w-4xl items-end gap-4 border border-border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:p-5" onSubmit={(event) => { event.preventDefault(); void searchCreditScoreCustomer() }}>
+                <label className="grid min-w-0 gap-2 text-xs text-ink-soft">Customer ID<input inputMode="numeric" maxLength={4} className={inputClass + ' h-12 min-h-0 leading-normal'} placeholder="Enter 4-digit customer ID" value={creditCustomerSearch} onChange={(event) => { setCreditCustomerSearch(event.target.value.replace(/\D/g, '').slice(0, 4)); setCreditCustomer(null); setCreditScoreData([]); setCreditHistoryData([]); setCreditCustomerError(''); setCreditError('') }} /></label>
+                <button type="submit" className={buttonClass + ' h-12 whitespace-nowrap self-end'} disabled={creditCustomerSearch.length !== 4 || creditCustomerLoading}>{creditCustomerLoading ? 'Searching…' : 'Search customer'} <ArrowRight /></button>
               </form>
               {creditCustomerError ? <p role="alert" className="border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{creditCustomerError}</p> : null}
               {creditCustomerLoading ? <p className="border border-border bg-card p-8 text-center text-sm text-ink-soft">Loading customer credit score…</p> : null}
