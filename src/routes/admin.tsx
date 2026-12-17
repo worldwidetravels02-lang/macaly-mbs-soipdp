@@ -755,7 +755,7 @@ function AdminPage() {
 
   const adjustSearchedCustomerCreditScore = async (direction: 1 | -1) => {
     const amount = Number(creditAdjustment)
-    if (!creditCustomer?.id || !Number.isInteger(amount) || amount < 1 || amount > 850) { setCreditError('Enter a whole-number adjustment from 1 to 850.'); return }
+    if (!creditCustomer?.id || !Number.isInteger(amount) || amount < 1 || amount > 100) { setCreditError('Enter a whole-number adjustment from 1 to 100.'); return }
     if (!creditReason.trim()) { setCreditError('Enter a reason for this score adjustment.'); return }
     setCreditSaving(true); setCreditError('')
     try {
@@ -1833,12 +1833,12 @@ function AdminPage() {
               {creditCustomerError ? <p role="alert" className="border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{creditCustomerError}</p> : null}
               {creditCustomerLoading ? <p className="border border-border bg-card p-8 text-center text-sm text-ink-soft">Loading customer credit score…</p> : null}
               {creditCustomer ? <div className="grid gap-5">
-                <section className="grid gap-3 border border-brass/40 bg-card p-5 sm:grid-cols-2"><div><h3 className="display text-xl">{text(creditCustomer.full_name) || 'Customer'}</h3><p className="mt-1 text-xs text-ink-soft">ID: {String(creditCustomer.member_code ?? '').padStart(4, '0')} · {text(creditCustomer.mobile) || 'No phone number'}</p></div><div className="sm:text-right"><p className="text-xs text-ink-soft">Current credit score</p><p className="mt-1 text-sm font-semibold">{Number(creditScoreData[0]?.score ?? 600)} / 850</p></div></section>
+                <section className="grid gap-3 border border-brass/40 bg-card p-5 sm:grid-cols-2"><div><h3 className="display text-xl">{text(creditCustomer.full_name) || 'Customer'}</h3><p className="mt-1 text-xs text-ink-soft">ID: {String(creditCustomer.member_code ?? '').padStart(4, '0')} · {text(creditCustomer.mobile) || 'No phone number'}</p></div><div className="sm:text-right"><p className="text-xs text-ink-soft">Current credit score</p><p className="mt-1 text-sm font-semibold">{Number(creditScoreData[0]?.score ?? 71)} / 100</p></div></section>
                 <section className="grid gap-4 border border-border bg-card p-5">
                   <div><p className="eyebrow text-brass">Customer credit profile</p><h3 className="display text-xl">Credit Score</h3><p className="mt-1 text-xs text-ink-soft">Adjust this customer's score. Every change is recorded in the score history.</p></div>
-                  <div className="mx-auto w-full max-w-md rounded-xl border border-border bg-background p-4"><CreditScoreGauge score={Number(creditScoreData[0]?.score ?? 600)} /></div>
+                  <div className="mx-auto w-full max-w-md rounded-xl border border-border bg-background p-4"><CreditScoreGauge score={Number(creditScoreData[0]?.score ?? 71)} /></div>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="grid gap-1 text-xs text-ink-soft">Points to change<input className={inputClass} type="number" min="1" max="850" step="1" value={creditAdjustment} onChange={event => setCreditAdjustment(event.target.value)} placeholder="e.g. 20"/></label>
+                    <label className="grid gap-1 text-xs text-ink-soft">Points to change<input className={inputClass} type="number" min="1" max="100" step="1" value={creditAdjustment} onChange={event => setCreditAdjustment(event.target.value)} placeholder="e.g. 20"/></label>
                     <label className="grid gap-1 text-xs text-ink-soft">Reason<input className={inputClass} maxLength={240} value={creditReason} onChange={event => setCreditReason(event.target.value)} placeholder="Reason for adjustment"/></label>
                   </div>
                   {creditError ? <p role="alert" className="text-xs text-destructive">{creditError}</p> : null}
@@ -2156,11 +2156,11 @@ function SupportConversation({ threadId, customerId, status, onStatusChange, onS
 }
 
 function CreditScoreGauge({ score }: { score: number }) {
-  const value = Math.max(0, Math.min(850, score))
-  const angle = -90 + (value / 850) * 180
+  const value = Math.max(0, Math.min(100, score))
+  const angle = -90 + (value / 100) * 180
   const x = 170 + 105 * Math.cos(angle * Math.PI / 180)
   const y = 166 + 105 * Math.sin(angle * Math.PI / 180)
-  const label = value < 400 ? 'Needs improvement' : value < 600 ? 'Fair' : value < 700 ? 'Good' : value < 780 ? 'Very good' : 'Excellent'
+  const label = value < 30 ? 'Needs improvement' : value < 50 ? 'Fair' : value < 70 ? 'Good' : value < 85 ? 'Very good' : 'Excellent'
   const segments = [{ color: '#dc5555', start: 0, end: 36 }, { color: '#e9a23b', start: 36, end: 72 }, { color: '#d8c943', start: 72, end: 108 }, { color: '#8fbd54', start: 108, end: 144 }, { color: '#15966b', start: 144, end: 180 }]
-  return <div className="text-center"><svg viewBox="0 0 340 220" className="mx-auto w-full max-w-[380px]" role="img" aria-label={`Credit score ${value} out of 850`}><path d="M42 166 A128 128 0 0 1 298 166" fill="none" stroke="#e5e7eb" strokeWidth="22" strokeLinecap="round"/>{segments.map((segment, index) => <path key={index} d={`M ${170+128*Math.cos((180-segment.start)*Math.PI/180)} ${166-128*Math.sin((180-segment.start)*Math.PI/180)} A128 128 0 0 1 ${170+128*Math.cos((180-segment.end)*Math.PI/180)} ${166-128*Math.sin((180-segment.end)*Math.PI/180)}`} fill="none" stroke={segment.color} strokeWidth="22" strokeLinecap="round"/>)}<path d={`M170 166 L${x} ${y}`} stroke="currentColor" strokeWidth="5" strokeLinecap="round"/><circle cx="170" cy="166" r="10" fill="currentColor"/><text x="170" y="126" fontSize="38" fontWeight="700" textAnchor="middle" fill="currentColor">{value}</text><text x="170" y="146" fontSize="12" fontWeight="600" textAnchor="middle" fill="currentColor">{label.toUpperCase()}</text><text x="34" y="198" fontSize="12" fill="currentColor">0</text><text x="306" y="198" fontSize="12" textAnchor="end" fill="currentColor">850</text></svg><p className="font-semibold text-emerald-700">{label} Credit Score</p><p className="mt-1 text-xs text-ink-soft">{value} / 850</p></div>
+  return <div className="text-center"><svg viewBox="0 0 340 220" className="mx-auto w-full max-w-[380px]" role="img" aria-label={`Credit score ${value} out of 100`}><path d="M42 166 A128 128 0 0 1 298 166" fill="none" stroke="#e5e7eb" strokeWidth="22" strokeLinecap="round"/>{segments.map((segment, index) => <path key={index} d={`M ${170+128*Math.cos((180-segment.start)*Math.PI/180)} ${166-128*Math.sin((180-segment.start)*Math.PI/180)} A128 128 0 0 1 ${170+128*Math.cos((180-segment.end)*Math.PI/180)} ${166-128*Math.sin((180-segment.end)*Math.PI/180)}`} fill="none" stroke={segment.color} strokeWidth="22" strokeLinecap="round"/>)}<path d={`M170 166 L${x} ${y}`} stroke="currentColor" strokeWidth="5" strokeLinecap="round"/><circle cx="170" cy="166" r="10" fill="currentColor"/><text x="170" y="126" fontSize="38" fontWeight="700" textAnchor="middle" fill="currentColor">{value}</text><text x="170" y="146" fontSize="12" fontWeight="600" textAnchor="middle" fill="currentColor">{label.toUpperCase()}</text><text x="34" y="198" fontSize="12" fill="currentColor">0</text><text x="306" y="198" fontSize="12" textAnchor="end" fill="currentColor">100</text></svg><p className="font-semibold text-emerald-700">{label} Credit Score</p><p className="mt-1 text-xs text-ink-soft">{value} / 100</p></div>
 }
