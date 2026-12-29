@@ -269,11 +269,11 @@ function ResidencesPage() {
     return [...levelProjects].sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0) || a.name.localeCompare(b.name))
   }, [levelProjects])
   const orderedPropertyIds = useMemo(() => new Set(requests
-    .filter((request) => request.user_id === currentUserId && request.property_id && !['rejected', 'cancelled'].includes(String(request.status).toLowerCase()))
+    .filter((request) => request.user_id === currentUserId && (!taskCycleStartedAt[selectedLevel] || !request.created_at || request.created_at >= taskCycleStartedAt[selectedLevel]) && request.property_id && !['rejected', 'cancelled'].includes(String(request.status).toLowerCase()))
     .filter((request) => levelProjects.some((project) => project.id === request.property_id))
-    .map((request) => request.property_id)), [requests, currentUserId, levelProjects])
+    .map((request) => request.property_id)), [requests, currentUserId, levelProjects, taskCycleStartedAt, selectedLevel])
   const fundedPropertyIds = useMemo(() => new Set(requests
-    .filter((request) => request.user_id === currentUserId && request.property_id && String(request.status).toLowerCase() === 'funded')
+    .filter((request) => request.user_id === currentUserId && (!taskCycleStartedAt[selectedLevel] || !request.created_at || request.created_at >= taskCycleStartedAt[selectedLevel]) && request.property_id && String(request.status).toLowerCase() === 'funded')
     .filter((request) => levelProjects.some((project) => project.id === request.property_id))
     .map((request) => request.property_id)), [requests, currentUserId, levelProjects])
   const currentProgressPercent = selectedLevel === 'Junior Trial'
