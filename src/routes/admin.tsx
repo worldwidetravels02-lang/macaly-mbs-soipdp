@@ -1680,7 +1680,7 @@ function AdminPage() {
               <div><h2 className="display text-2xl">Repeat Customer Tasks</h2><p className="mt-1 text-sm text-ink-soft">Start a fresh property task cycle for a customer who has completed all 60 properties in a level. Previous orders and financial records remain unchanged.</p></div>
               <section className="grid gap-3 border border-border bg-card p-5">
                 <label className="grid gap-2 text-xs text-ink-soft">Search customer by 4-digit ID
-                  <input aria-label="Search customer for repeat tasks" inputMode="numeric" autoComplete="off" maxLength={4} className={inputClass} value={repeatTaskCustomerSearch} onChange={(event) => { setRepeatTaskCustomerSearch(event.target.value.replace(/\D/g, '').slice(0, 4)); setRepeatTaskCustomerId('') }} placeholder="Enter 4-digit customer ID" />
+                  <input aria-label="Search customer for repeat tasks" inputMode="numeric" autoComplete="off" maxLength={4} className={inputClass} value={repeatTaskCustomerSearch} onChange={(event) => { setRepeatTaskCustomerSearch(event.target.value.replace(/\D/g, '').slice(0, 4)); }} placeholder="Enter 4-digit customer ID" />
                 </label>
                 {repeatTaskCustomerSearch.length === 4 ? (() => {
                   const customer = (rows.users ?? []).find((item) => customerNumber(item.id) === repeatTaskCustomerSearch)
