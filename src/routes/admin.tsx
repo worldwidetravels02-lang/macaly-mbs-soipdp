@@ -228,6 +228,7 @@ function AdminPage() {
         levelSettings: client.from('project_level_settings').select('*').order('display_order'),
         customerLevelAccess: client.from('customer_project_level_access').select('*'),
         customerProjectSetAccess: client.from('customer_project_set_access').select('*'),
+        taskCycles: client.from('member_project_task_cycles').select('*'),
         enquiries: client.from('enquiries').select('*,properties(name)').order('created_at', { ascending: false }).limit(100),
         accountRequests: client.from('account_requests').select('*').order('created_at', { ascending: false }).limit(500),
         promotions: client.from('promotions').select('*').order('created_at', { ascending: false }),
@@ -1748,7 +1749,8 @@ function AdminPage() {
                   const levelProjects = levelName === 'Junior Trial'
                     ? allLevelProjects.slice(0, 20)
                     : [1, 2, 3].flatMap((setNo) => allLevelProjects.filter((project) => Number(project.set_number || 1) === setNo).slice(0, 20))
-                  const customerOrders = (rows.investmentRequests ?? []).filter((request) => text(request.user_id) === levelAccessCustomerId && text(request.plan_code) === 'project_order' && normalizeAdminStatus(request.status) === 'funded')
+                  const cycleStart = (rows.taskCycles ?? []).find((cycle) => text(cycle.user_id) === levelAccessCustomerId && text(cycle.level_name) === levelName)?.started_at
+                  const customerOrders = (rows.investmentRequests ?? []).filter((request) => text(request.user_id) === levelAccessCustomerId && text(request.plan_code) === 'project_order' && normalizeAdminStatus(request.status) === 'funded' && (!cycleStart || !request.created_at || text(request.created_at) >= text(cycleStart)))
                   const completed = levelProjects.filter((project) => customerOrders.some((request) => text(request.property_id) === text(project.id))).length
                   return <div key={levelName} className="border border-border p-4"><p className="text-sm font-medium">{levelName}</p><p className="mt-1 text-xs text-ink-soft">{completed} / {levelProjects.length} properties funded across this level</p><p className="mt-1 text-xs font-medium text-ink-soft">{levelName === 'Junior Trial' ? 'Junior Trial property progress · no badges' : [1,2,3].every((setNo) => levelProjects.filter((project) => Number(project.set_number || 1) === setNo).length === 20 && levelProjects.filter((project) => Number(project.set_number || 1) === setNo).every((project) => customerOrders.some((request) => text(request.property_id) === text(project.id)))) ? 'All three badges completed' : 'Progress toward badge completion'}</p><p className="mt-1 text-xs text-ink-soft">{levelName === 'Junior Trial' ? 'Automatically available to every customer' : isUnlockedForCustomer ? 'Level unlocked for this customer' : 'Level locked for this customer'}</p>{levelName !== 'Junior Trial' ? <><button type="button" disabled={busy} className={softButton + ' mt-3'} onClick={() => {
                     const nextUnlocked = !isUnlockedForCustomer
