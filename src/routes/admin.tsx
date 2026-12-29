@@ -122,7 +122,6 @@ function AdminPage() {
   const [profileCustomerId, setProfileCustomerId] = useState('')
   const [levelAccessCustomerId, setLevelAccessCustomerId] = useState('')
   const [repeatTaskCustomerSearch, setRepeatTaskCustomerSearch] = useState('')
-  const [repeatTaskCustomerId, setRepeatTaskCustomerId] = useState('')
   const [repeatTaskLevel, setRepeatTaskLevel] = useState('Senior')
   const [levelAccessSearch, setLevelAccessSearch] = useState('')
   const [badgeProgressDrafts, setBadgeProgressDrafts] = useState<Record<string, string>>({})
@@ -1696,7 +1695,6 @@ function AdminPage() {
                       void run(async () => {
                         const { data, error: repeatError } = await requireSupabase().rpc('admin_repeat_customer_level_tasks', { p_user_id: customer.id, p_level_name: repeatTaskLevel })
                         if (repeatError) throw repeatError
-                        setRepeatTaskCustomerId(text(customer.id))
                         setNotice(repeatTaskLevel + ' tasks restarted for customer ' + repeatTaskCustomerSearch + ' (cycle ' + text(data) + ').')
                       }, repeatTaskLevel + ' tasks restarted for customer ' + repeatTaskCustomerSearch + '.')
                     }}>Start level tasks again</button>
