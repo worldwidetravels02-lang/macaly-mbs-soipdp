@@ -111,62 +111,85 @@ function ResidencesPage() {
   useEffect(() => {
     if (!signedIn) return
     let active = true
+    setError('')
     setLoadingProjects(true)
     ;(async () => {
       const client = requireSupabase()
+      // A stalled Supabase request must not leave the customer on an endless spinner.
+      const withTimeout = <T,>(request: PromiseLike<T>, label: string): Promise<T> =>
+        Promise.race([
+          Promise.resolve(request),
+          new Promise<T>((_, reject) => window.setTimeout(() => reject(new Error(`${label} timed out. Please refresh and try again.`)), 15000)),
+        ])
+
       const [propertyResult, userResult, accessResult, setAccessResult, levelSettingsResult] = await Promise.all([
-        client.from('properties').select('id,slug,name,location,description,price_label,price_amount,order_percentages,cover_image_url,project_level,set_number,sort_order').eq('status', 'published').not('project_level', 'is', null).order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
-        client.auth.getUser(),
-        client.from('customer_project_level_access').select('user_id,level_name,is_unlocked'),
-        client.from('customer_project_set_access').select('user_id,level_name,set_number,is_unlocked'),
-        client.from('project_level_settings').select('level_name,commission_rate').in('level_name', ['Senior', 'Master', 'Expert']),
+        withTimeout(client.from('properties').select('id,slug,name,location,description,price_label,price_amount,order_percentages,cover_image_url,project_level,set_number,sort_order').eq('status', 'published').not('project_level', 'is', null).order('sort_order', { ascending: true }).order('created_at', { ascending: true }), 'Property catalogue'),
+        withTimeout(client.auth.getUser(), 'Sign-in check'),
+        withTimeout(client.from('customer_project_level_access').select('user_id,level_name,is_unlocked'), 'Level access'),
+        withTimeout(client.from('customer_project_set_access').select('user_id,level_name,set_number,is_unlocked'), 'Badge access'),
+        withTimeout(client.from('project_level_settings').select('level_name,commission_rate').in('level_name', ['Senior', 'Master', 'Expert']), 'Level settings'),
       ])
-      if (propertyResult.error) throw propertyResult.error
-      if (userResult.error) throw userResult.error
-      if (accessResult.error) throw accessResult.error
-      if (setAccessResult.error) throw setAccessResult.error
-      if (levelSettingsResult.error) throw levelSettingsResult.error
+      if (propertyResult.error) throw new Error(`Could not load properties: ${propertyResult.error.message}`)
+      if (userResult.error) throw new Error(`Could not verify your account: ${userResult.error.message}`)
+      if (accessResult.error) throw new Error(`Could not load level access: ${accessResult.error.message}`)
+      if (setAccessResult.error) throw new Error(`Could not load badge access: ${setAccessResult.error.message}`)
+      if (levelSettingsResult.error) throw new Error(`Could not load level settings: ${levelSettingsResult.error.message}`)
       if (!userResult.data.user) throw new Error('Please sign in to view the project catalogue.')
-      const { error: bonusEnsureError } = await client.rpc('ensure_member_trial_bonus')
-      if (bonusEnsureError) console.warn('Welcome Trial Bonus is not available:', bonusEnsureError.message)
-      const [requestResult, walletResult, trialBonusResult, fortuneResult, fortuneRewardResult, premiumResult, completionDismissalResult, promotionResult] = await Promise.all([
-        client.from('investment_requests').select('user_id,property_id,status').eq('user_id', userResult.data.user.id).order('created_at', { ascending: false }),
-        client.from('wallet_balances').select('balance').eq('user_id', userResult.data.user.id).eq('currency', 'OMR').maybeSingle(),
-        // Trial Bonus is optional for catalogue rendering. A missing or unavailable
-        // bonus table must not prevent the published property list from loading.
-        client.from('trial_bonus_transactions').select('id,direction,amount,currency,popup_seen_at,reference_type').eq('user_id', userResult.data.user.id),
-        client.from('fortune_box_assignments').select('id,level_name,badge_number,position,rewards,status').eq('user_id', userResult.data.user.id).eq('status', 'active'),
-        client.from('fortune_reward_transactions').select('id,amount,currency,description,created_at').eq('user_id', userResult.data.user.id).order('created_at', { ascending: false }).limit(30),
-        client.from('premium_project_assignments').select('id,level_name,badge_number,position,project_name,deposit_amount,commission_percent,status,presented_at').eq('user_id', userResult.data.user.id).in('status', ['active', 'presented']),
-        client.from('member_project_completion_dismissals').select('level_name,set_number').eq('user_id', userResult.data.user.id),
-        client.from('promotions').select('id,title,description,image_url,property_slug').eq('active', true).order('created_at', { ascending: false }),
+      const userId = userResult.data.user.id
+
+      const [requestResult, walletResult, completionDismissalResult] = await Promise.all([
+        withTimeout(client.from('investment_requests').select('user_id,property_id,status').eq('user_id', userId).order('created_at', { ascending: false }), 'Property order history'),
+        withTimeout(client.from('wallet_balances').select('balance').eq('user_id', userId).eq('currency', 'OMR').maybeSingle(), 'Wallet balance'),
+        withTimeout(client.from('member_project_completion_dismissals').select('level_name,set_number').eq('user_id', userId), 'Badge completion records'),
       ])
-      if (requestResult.error) throw requestResult.error
-      if (walletResult.error) throw walletResult.error
-      if (completionDismissalResult.error) throw completionDismissalResult.error
-      if (fortuneResult.error) throw new Error(`Could not load Fortune Box assignments: ${fortuneResult.error.message}`)
-      if (premiumResult.error) throw new Error(`Could not load Premium Project assignments: ${premiumResult.error.message}`)
-      if (promotionResult.error) throw new Error(`Could not load promotions: ${promotionResult.error.message}`)
+      if (requestResult.error) throw new Error(`Could not load your property order history: ${requestResult.error.message}`)
+      if (walletResult.error) throw new Error(`Could not load your wallet balance: ${walletResult.error.message}`)
+      if (completionDismissalResult.error) throw new Error(`Could not load badge completion records: ${completionDismissalResult.error.message}`)
       if (!active) return
+
+      // Publish the catalogue as soon as its required data is ready. Optional
+      // reward/popup services are loaded independently and cannot block it.
       setProjects((propertyResult.data ?? []) as Project[])
       setProjectLevelSettings((levelSettingsResult.data ?? []) as { level_name: string; commission_rate: number | string | null }[])
       setRequests((requestResult.data ?? []) as ProjectRequest[])
       setCompletionDismissals((completionDismissalResult.data ?? []).map((row) => `${row.level_name}:${row.set_number}`))
-      setCurrentUserId(userResult.data.user.id)
+      setCurrentUserId(userId)
       setCurrentUserName(String(userResult.data.user.user_metadata?.full_name || userResult.data.user.email?.split('@')[0] || 'Member'))
       setCustomerLevelAccess((accessResult.data ?? []) as { user_id: string; level_name: string; is_unlocked: boolean }[])
       setCustomerSetAccess((setAccessResult.data ?? []) as CustomerBadgeAccess[])
-      const trialBonusBalance = trialBonusResult.error ? 0 : (trialBonusResult.data ?? []).filter((entry) => entry.currency === 'OMR').reduce((total, entry) => total + (entry.direction === 'credit' ? 1 : -1) * Number(entry.amount || 0), 0)
-      setTrialBonusBalanceOmr(Math.max(0, trialBonusBalance))
-      const welcomeRow = trialBonusResult.error ? null : (trialBonusResult.data ?? []).find((entry) => entry.reference_type === 'welcome_trial_bonus')
-      setWelcomeBonus(welcomeRow ? { id: welcomeRow.id, amount: welcomeRow.amount, currency: welcomeRow.currency, popup_seen_at: welcomeRow.popup_seen_at } : null)
       setWalletBalanceOmr(Number(walletResult.data?.balance ?? 0))
-      setFortuneAssignments(fortuneResult.data ?? [])
-      setPromotions(promotionResult.data ?? [])
-      if (!premiumResult.error) setPremiumAssignments(premiumResult.data ?? [])
-      if (!fortuneRewardResult.error) setFortuneRewards(fortuneRewardResult.data ?? [])
+
+      void client.rpc('ensure_member_trial_bonus').then(({ error: bonusError }) => {
+        if (bonusError) console.warn('Welcome Trial Bonus is not available:', bonusError.message)
+      }).catch((cause) => console.warn('Welcome Trial Bonus is not available:', cause))
+
+      void (async () => {
+        const optionalResults = await Promise.allSettled([
+          withTimeout(client.from('trial_bonus_transactions').select('id,direction,amount,currency,popup_seen_at,reference_type').eq('user_id', userId), 'Trial bonus'),
+          withTimeout(client.from('fortune_box_assignments').select('id,level_name,badge_number,position,rewards,status').eq('user_id', userId).eq('status', 'active'), 'Fortune Box assignments'),
+          withTimeout(client.from('fortune_reward_transactions').select('id,amount,currency,description,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(30), 'Fortune rewards'),
+          withTimeout(client.from('premium_project_assignments').select('id,level_name,badge_number,position,project_name,deposit_amount,commission_percent,status,presented_at').eq('user_id', userId).in('status', ['active', 'presented']), 'Premium Project assignments'),
+          withTimeout(client.from('promotions').select('id,title,description,image_url,property_slug').eq('active', true).order('created_at', { ascending: false }), 'Promotions'),
+        ])
+        if (!active) return
+        const [trial, fortune, rewards, premium, promo] = optionalResults
+        if (trial.status === 'fulfilled' && !trial.value.error) {
+          const entries = trial.value.data ?? []
+          const balance = entries.filter((entry) => entry.currency === 'OMR').reduce((total, entry) => total + (entry.direction === 'credit' ? 1 : -1) * Number(entry.amount || 0), 0)
+          setTrialBonusBalanceOmr(Math.max(0, balance))
+          const welcomeRow = entries.find((entry) => entry.reference_type === 'welcome_trial_bonus')
+          setWelcomeBonus(welcomeRow ? { id: welcomeRow.id, amount: welcomeRow.amount, currency: welcomeRow.currency, popup_seen_at: welcomeRow.popup_seen_at } : null)
+        } else if (trial.status === 'rejected') console.warn('Could not load trial bonus:', trial.reason)
+        if (fortune.status === 'fulfilled' && !fortune.value.error) setFortuneAssignments(fortune.value.data ?? [])
+        else console.warn('Could not load Fortune Box assignments:', fortune.status === 'rejected' ? fortune.reason : fortune.value.error?.message)
+        if (rewards.status === 'fulfilled' && !rewards.value.error) setFortuneRewards(rewards.value.data ?? [])
+        if (premium.status === 'fulfilled' && !premium.value.error) setPremiumAssignments(premium.value.data ?? [])
+        else console.warn('Could not load Premium Project assignments:', premium.status === 'rejected' ? premium.reason : premium.value.error?.message)
+        if (promo.status === 'fulfilled' && !promo.value.error) setPromotions(promo.value.data ?? [])
+        else console.warn('Could not load promotions:', promo.status === 'rejected' ? promo.reason : promo.value.error?.message)
+      })()
     })().catch((cause) => {
-      if (active) setError(cause instanceof Error ? cause.message : 'Could not load the project catalogue.')
+      if (active) setError(cause instanceof Error ? cause.message : 'Could not load the project catalogue. Please refresh and try again.')
     }).finally(() => { if (active) setLoadingProjects(false) })
     return () => { active = false }
   }, [signedIn])
