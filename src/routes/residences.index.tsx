@@ -26,7 +26,7 @@ type Project = {
   set_number: number
   sort_order: number
 }
-type ProjectRequest = { user_id: string; property_id: string | null; status: string }
+type ProjectRequest = { user_id: string; property_id: string | null; status: string; created_at?: string }
 type CustomerBadgeAccess = { user_id: string; level_name: string; set_number: number; is_unlocked: boolean; progress_percent?: number }
 
 export const Route = createFileRoute('/residences/')({
@@ -52,6 +52,7 @@ function ResidencesPage() {
   const [selectedSet, setSelectedSet] = useState(1)
   const [currentUserId, setCurrentUserId] = useState('')
   const [requests, setRequests] = useState<ProjectRequest[]>([])
+  const [taskCycleStartedAt, setTaskCycleStartedAt] = useState<Record<string, string>>({})
   const [completionDismissals, setCompletionDismissals] = useState<string[]>([])
   const [selectedLevel, setSelectedLevel] = useState<string>(search.level ?? 'Junior Trial')
   const [groupSearch, setGroupSearch] = useState('')
@@ -137,20 +138,23 @@ function ResidencesPage() {
       if (!userResult.data.user) throw new Error('Please sign in to view the project catalogue.')
       const userId = userResult.data.user.id
 
-      const [requestResult, walletResult, completionDismissalResult] = await Promise.all([
-        withTimeout(client.from('investment_requests').select('user_id,property_id,status').eq('user_id', userId).order('created_at', { ascending: false }), 'Property order history'),
+      const [requestResult, walletResult, completionDismissalResult, taskCycleResult] = await Promise.all([
+        withTimeout(client.from('investment_requests').select('user_id,property_id,status,created_at').eq('user_id', userId).order('created_at', { ascending: false }), 'Property order history'),
         withTimeout(client.from('wallet_balances').select('balance').eq('user_id', userId).eq('currency', 'OMR').maybeSingle(), 'Wallet balance'),
         withTimeout(client.from('member_project_completion_dismissals').select('level_name,set_number').eq('user_id', userId), 'Badge completion records'),
+        withTimeout(client.from('member_project_task_cycles').select('level_name,started_at').eq('user_id', userId), 'Task cycle records'),
       ])
       if (requestResult.error) throw new Error(`Could not load your property order history: ${requestResult.error.message}`)
       if (walletResult.error) throw new Error(`Could not load your wallet balance: ${walletResult.error.message}`)
       if (completionDismissalResult.error) throw new Error(`Could not load badge completion records: ${completionDismissalResult.error.message}`)
+      if (taskCycleResult.error) throw new Error(`Could not load task cycle records: ${taskCycleResult.error.message}`)
       if (!active) return
 
       // Publish the catalogue as soon as its required data is ready. Optional
       // reward/popup services are loaded independently and cannot block it.
       setProjects((propertyResult.data ?? []) as Project[])
       setProjectLevelSettings((levelSettingsResult.data ?? []) as { level_name: string; commission_rate: number | string | null }[])
+      setTaskCycleStartedAt(Object.fromEntries((taskCycleResult.data ?? []).map((row) => [String(row.level_name), String(row.started_at)])))
       setRequests((requestResult.data ?? []) as ProjectRequest[])
       setCompletionDismissals((completionDismissalResult.data ?? []).map((row) => `${row.level_name}:${row.set_number}`))
       setCurrentUserId(userId)
