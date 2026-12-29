@@ -275,7 +275,7 @@ function ResidencesPage() {
   const fundedPropertyIds = useMemo(() => new Set(requests
     .filter((request) => request.user_id === currentUserId && (!taskCycleStartedAt[selectedLevel] || !request.created_at || request.created_at >= taskCycleStartedAt[selectedLevel]) && request.property_id && String(request.status).toLowerCase() === 'funded')
     .filter((request) => levelProjects.some((project) => project.id === request.property_id))
-    .map((request) => request.property_id)), [requests, currentUserId, levelProjects])
+    .map((request) => request.property_id)), [requests, currentUserId, levelProjects, taskCycleStartedAt, selectedLevel])
   const currentProgressPercent = selectedLevel === 'Junior Trial'
     ? Math.max(0, Math.min(100, fundedPropertyIds.size / 20 * 100))
     : Math.max(0, Math.min(100, Number(customerSetAccess.find((item) => item.user_id === currentUserId && item.level_name === selectedLevel && item.set_number === selectedSet)?.progress_percent ?? 0)))
