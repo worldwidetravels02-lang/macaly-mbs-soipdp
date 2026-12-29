@@ -19,6 +19,7 @@ const memberItems = [
 ] as const
 const adminItems = [
   ['overview','Dashboard'],
+  ['repeatTasks','Repeat Customer Tasks'],
   ['properties','Projects'],
   ['badges','Badge Management'],
   ['enquiries','Enquiries'],
