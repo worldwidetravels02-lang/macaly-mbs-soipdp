@@ -1120,6 +1120,7 @@ function AdminPage() {
     const message = announcementDraft.message.trim()
     if (!announcementDraft.user_id) { setError('Search and select a customer first.'); return }
     if (!heading || !message) { setError('Announcement heading and message are required.'); return }
+    if (!announcementDraft.starts_at || !Number.isFinite(new Date(announcementDraft.starts_at).getTime())) { setError('Choose a valid announcement start date and time.'); return }
     const startsAt = new Date(announcementDraft.starts_at).toISOString()
     const endsAt = announcementDraft.ends_at ? new Date(announcementDraft.ends_at).toISOString() : null
     if (endsAt && new Date(endsAt).getTime() <= new Date(startsAt).getTime()) { setError('End time must be later than start time.'); return }
@@ -1132,8 +1133,11 @@ function AdminPage() {
       if (recipientError) { await client.from('member_announcements').delete().eq('id', created.id); throw recipientError }
       setAnnouncementDraft({ heading: '', message: '', customerSearch: '', user_id: '', starts_at: '', ends_at: '' })
       setNotice(publish ? 'Announcement published and scheduled for the selected customer.' : 'Announcement saved as a draft.')
-      const { data: fresh } = await client.from('member_announcements').select('*').order('created_at', { ascending: false }).limit(200)
-      setRows((current) => ({ ...current, announcements: fresh ?? [] }))
+      const [{ data: fresh }, { data: freshRecipients }] = await Promise.all([
+        client.from('member_announcements').select('*').order('created_at', { ascending: false }).limit(200),
+        client.from('member_announcement_recipients').select('*'),
+      ])
+      setRows((current) => ({ ...current, announcements: fresh ?? [], announcementRecipients: freshRecipients ?? [] }))
     } catch (cause) { setError(errorMessage(cause)) }
     finally { setAnnouncementSaving(false) }
   }
