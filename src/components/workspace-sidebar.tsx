@@ -20,6 +20,7 @@ const memberItems = [
 const adminItems = [
   ['overview','Dashboard'],
   ['repeatTasks','Repeat Customer Tasks'],
+  ['announcements','Announcements'],
   ['properties','Projects'],
   ['badges','Badge Management'],
   ['enquiries','Enquiries'],
@@ -44,6 +45,7 @@ export function WorkspaceSidebar({ mode, active, onSelect, isOwner = false, open
   const [authenticated, setAuthenticated] = useState(mode === 'admin')
   const location = useLocation()
   const isAdmin = mode === 'admin'
+  const [activeAnnouncements, setActiveAnnouncements] = useState<{ id: string; heading: string; message: string; ends_at: string | null }[]>([])
   const signOut = async () => {
     const { error } = await requireSupabase().auth.signOut()
     if (!error) window.location.assign('/login')
@@ -102,6 +104,22 @@ export function WorkspaceSidebar({ mode, active, onSelect, isOwner = false, open
     }
   }, [isAdmin])
 
+  useEffect(() => {
+    if (isAdmin || !authenticated) { setActiveAnnouncements([]); return }
+    const client = requireSupabase()
+    let mounted = true
+    let timer: number | undefined
+    const load = async () => {
+      const { data, error } = await client.rpc('member_active_announcements')
+      if (!mounted) return
+      if (!error) setActiveAnnouncements((data ?? []) as { id: string; heading: string; message: string; ends_at: string | null }[])
+    }
+    void load()
+    timer = window.setInterval(() => void load(), 5000)
+    const { data: listener } = client.auth.onAuthStateChange(() => void load())
+    return () => { mounted = false; if (timer !== undefined) window.clearInterval(timer); listener.subscription.unsubscribe() }
+  }, [isAdmin, authenticated])
+
   if (!isAdmin && (!authReady || !authenticated)) return null
 
   const items = isAdmin ? adminItems : memberItems
@@ -130,5 +148,6 @@ export function WorkspaceSidebar({ mode, active, onSelect, isOwner = false, open
       </nav>
       <div className="border-t border-[#d8b56d]/45 px-5 py-4">{isAdmin ? <p className="text-[10px] tracking-widest text-white/45">MUSCAT · SULTANATE OF OMAN</p> : <button type="button" onClick={() => void signOut()} className="flex w-full items-center gap-3 py-2 text-left text-sm text-white/65 transition hover:text-[#e7c77f]"><span aria-hidden="true">↪</span>Log out</button>}</div>
     </aside>
+    {!isAdmin && activeAnnouncements.length > 0 ? <div className="fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-[#123c2d]/85 p-4 backdrop-blur-md" role="presentation"><section role="dialog" aria-modal="true" aria-labelledby="member-announcement-title" className="my-auto w-full max-w-xl rounded-3xl border-2 border-[#d8b56d] bg-white p-7 text-center text-[#20251f] shadow-2xl sm:p-9"><div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-[#f5edcf] text-3xl text-[#92743a]" aria-hidden="true">◖))</div><p className="eyebrow mt-5 text-xs tracking-[0.25em] text-[#9a793b]">ANNOUNCEMENT</p><h2 id="member-announcement-title" className="display mt-3 text-3xl">{activeAnnouncements[0].heading}</h2><p className="mt-5 whitespace-pre-wrap text-base leading-8 text-[#666]">{activeAnnouncements[0].message}</p><p className="mt-6 border-t border-[#e7e1d2] pt-4 text-xs leading-5 text-[#777]">Dashboard access is temporarily restricted while this announcement is active. Access will return automatically when the scheduled end time is reached.</p>{activeAnnouncements[0].ends_at ? <p className="mt-2 text-xs font-semibold text-[#92743a]">Access resumes: {new Date(activeAnnouncements[0].ends_at).toLocaleString()}</p> : <p className="mt-2 text-xs font-semibold text-[#92743a]">Access resumes when the administrator ends this announcement.</p>}</section></div> : null}
   </>
 }
