@@ -12,10 +12,11 @@ import siteMetadata from '../metadata.json'
 // Admin data spans several Supabase tables whose generated client schema is not yet unified.
 // Keep these dynamically selected admin rows flexible until database.types.ts is generated.
 type Row = any
-type Section = 'overview' | 'repeatTasks' | 'properties' | 'badges' | 'enquiries' | 'users' | 'creditScore' | 'activity' | 'promotions' | 'finance' | 'investments' | 'commissions' | 'verifications' | 'tasks' | 'payments' | 'content' | 'team' | 'support' | 'settings' | 'transactions' | 'fortune' | 'deductions'
+type Section = 'overview' | 'announcements' | 'repeatTasks' | 'properties' | 'badges' | 'enquiries' | 'users' | 'creditScore' | 'activity' | 'promotions' | 'finance' | 'investments' | 'commissions' | 'verifications' | 'tasks' | 'payments' | 'content' | 'team' | 'support' | 'settings' | 'transactions' | 'fortune' | 'deductions'
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'overview', label: 'Dashboard' },
   { id: 'repeatTasks', label: 'Repeat Customer Tasks' },
+  { id: 'announcements', label: 'Announcements' },
   { id: 'properties', label: 'Projects' },
   { id: 'badges', label: 'Badge Management' },
   { id: 'enquiries', label: 'Enquiries' },
@@ -123,6 +124,8 @@ function AdminPage() {
   const [levelAccessCustomerId, setLevelAccessCustomerId] = useState('')
   const [repeatTaskCustomerSearch, setRepeatTaskCustomerSearch] = useState('')
   const [repeatTaskLevel, setRepeatTaskLevel] = useState('Senior')
+  const [announcementDraft, setAnnouncementDraft] = useState({ heading: '', message: '', customerSearch: '', user_id: '', starts_at: '', ends_at: '' })
+  const [announcementSaving, setAnnouncementSaving] = useState(false)
   const [levelAccessSearch, setLevelAccessSearch] = useState('')
   const [badgeProgressDrafts, setBadgeProgressDrafts] = useState<Record<string, string>>({})
   const [profileAddress, setProfileAddress] = useState('')
@@ -253,6 +256,8 @@ function AdminPage() {
         siteContent: client.from('site_content').select('slug,title,content,published,updated_at'),
         memberProfiles: client.from('member_profiles').select('*').order('created_at', { ascending: false }).limit(200),
         notifications: client.from('notifications').select('*').order('created_at', { ascending: false }).limit(100),
+        announcements: client.from('member_announcements').select('*').order('created_at', { ascending: false }).limit(200),
+        announcementRecipients: client.from('member_announcement_recipients').select('*'),
         financialAudit: client.from('financial_audit_log').select('*').order('created_at', { ascending: false }).limit(200),
         walletTransactions: client.from('wallet_transactions').select('*').order('created_at', { ascending: false }).limit(200),
         todayCommissionRevenue: client.rpc('admin_today_commission_revenue'),
@@ -1109,6 +1114,37 @@ function AdminPage() {
     }, 'Customer profile saved.')
   }
 
+  const saveAnnouncement = async (event: FormEvent<HTMLFormElement>, publish: boolean) => {
+    event.preventDefault()
+    const heading = announcementDraft.heading.trim()
+    const message = announcementDraft.message.trim()
+    if (!announcementDraft.user_id) { setError('Search and select a customer first.'); return }
+    if (!heading || !message) { setError('Announcement heading and message are required.'); return }
+    const startsAt = new Date(announcementDraft.starts_at).toISOString()
+    const endsAt = announcementDraft.ends_at ? new Date(announcementDraft.ends_at).toISOString() : null
+    if (endsAt && new Date(endsAt).getTime() <= new Date(startsAt).getTime()) { setError('End time must be later than start time.'); return }
+    setAnnouncementSaving(true)
+    try {
+      const client = requireSupabase()
+      const { data: created, error: insertError } = await client.from('member_announcements').insert({ heading, message, display_mode: 'popup', status: publish ? 'published' : 'draft', starts_at: startsAt, ends_at: endsAt, created_by: user?.id ?? null }).select('id').single()
+      if (insertError) throw insertError
+      const { error: recipientError } = await client.from('member_announcement_recipients').insert({ announcement_id: created.id, user_id: announcementDraft.user_id })
+      if (recipientError) { await client.from('member_announcements').delete().eq('id', created.id); throw recipientError }
+      setAnnouncementDraft({ heading: '', message: '', customerSearch: '', user_id: '', starts_at: '', ends_at: '' })
+      setNotice(publish ? 'Announcement published and scheduled for the selected customer.' : 'Announcement saved as a draft.')
+      const { data: fresh } = await client.from('member_announcements').select('*').order('created_at', { ascending: false }).limit(200)
+      setRows((current) => ({ ...current, announcements: fresh ?? [] }))
+    } catch (cause) { setError(errorMessage(cause)) }
+    finally { setAnnouncementSaving(false) }
+  }
+
+  const updateAnnouncementStatus = async (id: string, status: 'published' | 'paused') => {
+    await run(async () => {
+      const { error: updateError } = await requireSupabase().from('member_announcements').update({ status, updated_at: new Date().toISOString() }).eq('id', id)
+      if (updateError) throw updateError
+    }, status === 'published' ? 'Announcement published.' : 'Announcement paused.')
+  }
+
   const sendCustomerNotification = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const userId = notificationDraft.user_id.trim()
@@ -1703,6 +1739,8 @@ function AdminPage() {
                 })() : <p className="border border-dashed border-border p-5 text-center text-sm text-ink-soft">Enter the full 4-digit customer ID to continue.</p>}
               </section>
             </section> : null}
+            {section === 'announcements' ? <section className="grid max-w-4xl gap-5"><div><h2 className="display text-2xl">Customer announcements</h2><p className="mt-1 text-sm text-ink-soft">Publish a scheduled popup for one selected customer. Dashboard access remains blocked until the end time.</p></div><form onSubmit={(event) => void saveAnnouncement(event, true)} className="grid gap-4 border border-border bg-card p-5"><div className="grid gap-2"><label className="text-xs font-semibold">Search customer</label><input inputMode="numeric" autoComplete="off" maxLength={4} className={inputClass} placeholder="Enter 4-digit customer ID" value={announcementDraft.customerSearch} onChange={(event) => { const value = event.target.value.replace(/\\D/g, '').slice(0,4); const match = (rows.users ?? []).find((item) => String(item.member_code ?? '').padStart(4,'0') === value); setAnnouncementDraft((current) => ({ ...current, customerSearch: value, user_id: match?.id ?? '' })) }} /><p className="text-xs text-ink-soft">{announcementDraft.user_id ? (() => { const item = (rows.users ?? []).find((customer) => customer.id === announcementDraft.user_id); return `${text(item?.full_name) || text(item?.mobile) || 'Customer'} · ID ${announcementDraft.customerSearch}` })() : 'Enter a customer ID to select the recipient.'}</p></div><div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-2 text-xs font-semibold">Heading<input required maxLength={160} className={inputClass} placeholder="A short, clear heading" value={announcementDraft.heading} onChange={(event) => setAnnouncementDraft((current) => ({ ...current, heading: event.target.value }))} /></label><label className="grid gap-2 text-xs font-semibold">Show as<select className={inputClass} value="popup" disabled><option value="popup">Popup</option></select></label></div><label className="grid gap-2 text-xs font-semibold">Message<textarea required rows={5} maxLength={12000} className={inputClass} placeholder="Write the announcement message" value={announcementDraft.message} onChange={(event) => setAnnouncementDraft((current) => ({ ...current, message: event.target.value }))} /></label><div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-2 text-xs font-semibold">Start<input required type="datetime-local" className={inputClass} value={announcementDraft.starts_at} onChange={(event) => setAnnouncementDraft((current) => ({ ...current, starts_at: event.target.value }))} /></label><label className="grid gap-2 text-xs font-semibold">End (optional)<input type="datetime-local" min={announcementDraft.starts_at || undefined} className={inputClass} value={announcementDraft.ends_at} onChange={(event) => setAnnouncementDraft((current) => ({ ...current, ends_at: event.target.value }))} /></label></div><p className="text-xs leading-5 text-ink-soft">While the announcement is active, the selected customer cannot enter dashboard pages. Leaving the end time blank keeps access blocked until an administrator pauses the announcement.</p><div className="flex flex-wrap justify-end gap-2"><button type="button" className={softButton} onClick={() => setAnnouncementDraft({ heading: '', message: '', customerSearch: '', user_id: '', starts_at: '', ends_at: '' })}>Cancel</button><button type="button" disabled={announcementSaving} className={softButton} onClick={(event) => { const form = (event.currentTarget as HTMLButtonElement).form; if (form) void saveAnnouncement({ preventDefault: () => {}, currentTarget: form } as FormEvent<HTMLFormElement>, false) }}>Save draft</button><button type="submit" disabled={announcementSaving} className={buttonClass}>{announcementSaving ? 'Publishing…' : 'Publish now'}</button></div></form><div className="grid gap-3">{(rows.announcements ?? []).map((item) => { const recipient = (rows.announcementRecipients ?? []).find((entry) => entry.announcement_id === item.id); const profile = (rows.users ?? []).find((entry) => entry.id === recipient?.user_id); return <article key={item.id} className="grid gap-2 border border-border bg-card p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow text-[0.5rem] text-brass">{text(item.status).toUpperCase()}</p><h3 className="display mt-1 text-lg">{text(item.heading)}</h3><p className="mt-1 text-xs text-ink-soft">Customer {String(profile?.member_code ?? '—').padStart(4,'0')} · Starts {date(item.starts_at)} · Ends {item.ends_at ? date(item.ends_at) : 'No end time'}</p></div><div className="flex gap-2">{item.status === 'paused' ? <button type="button" className={softButton} onClick={() => void updateAnnouncementStatus(item.id, 'published')}>Publish</button> : item.status === 'published' ? <button type="button" className={softButton} onClick={() => void updateAnnouncementStatus(item.id, 'paused')}>Pause</button> : null}</div></div><p className="whitespace-pre-wrap text-sm text-ink-soft">{text(item.message)}</p></article> })}{!(rows.announcements ?? []).length ? <p className="border border-dashed border-border p-5 text-sm text-ink-soft">No announcements yet.</p> : null}</div></section> : null}
+
             {section === 'badges' ? <section className="grid gap-4"><form onSubmit={addTrialBonus} className="grid gap-3 border border-brass/40 bg-card p-5"><div><h3 className="display text-lg">Add Junior Trial Bonus</h3><p className="mt-1 text-xs leading-5 text-ink-soft">This is a separate OMR balance used only for Junior Trial property orders. It does not add money to the main wallet.</p></div><div className="grid gap-3 sm:grid-cols-3"><select required className={inputClass} value={trialBonusDraft.user_id} onChange={(event) => setTrialBonusDraft({ ...trialBonusDraft, user_id: event.target.value })}><option value="">Select customer</option>{(rows.users ?? []).map((customer) => <option key={text(customer.id)} value={text(customer.id)}>{customerLabel(customer.id)} · {customerNumber(customer.id)}</option>)}</select><input required type="number" min="0.01" max="100000000" step="0.01" className={inputClass} placeholder="Amount (OMR)" value={trialBonusDraft.amount} onChange={(event) => setTrialBonusDraft({ ...trialBonusDraft, amount: event.target.value })} /><input required maxLength={240} className={inputClass} placeholder="Reason / description" value={trialBonusDraft.description} onChange={(event) => setTrialBonusDraft({ ...trialBonusDraft, description: event.target.value })} /></div><button disabled={busy || !trialBonusDraft.user_id || !trialBonusDraft.amount} className={buttonClass}>Add Trial Bonus <ArrowRight /></button></form><section className="grid gap-3 border border-border bg-card p-5">
                 <div><h3 className="display text-lg">Trial Bonus ledger records</h3><p className="mt-1 text-xs text-ink-soft">Enter a customer's 4-digit ID to view only that customer's Trial Bonus records.</p></div>
                 <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
